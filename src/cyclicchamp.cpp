@@ -899,7 +899,6 @@ Config parse_config_json(const std::string& text)
         if (!v->is_object()) throw json::Error("hbond must be an object");
         if (auto x = v->find("penalty")) config.hbond_penalty = json::as_number(*x, "hbond.penalty");
         if (auto x = v->find("reward")) config.hbond_reward = json::as_number(*x, "hbond.reward");
-        if (auto x = v->find("use_sp2_chi_penalty")) config.hbond_use_sp2_chi_penalty = json::as_bool(*x, "hbond.use_sp2_chi_penalty");
     }
     if (auto v = root.find("thioether_closure")) {
         if (!v->is_object()) throw json::Error("thioether_closure must be an object");
@@ -1268,10 +1267,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.hbond.ring_size = hbidx.ring_size;
     core.hbond.penalty = config.hbond_penalty;
     core.hbond.reward = config.hbond_reward;
-    core.hbond.use_sp2_chi_penalty = config.hbond_use_sp2_chi_penalty;
     core.hbond.threshold = 3.4473 * 2.0 * std::sqrt(3.0);
-    core.hbond.HA_max = 6.0;
-    core.hbond.count_HA_cutoff = 3.0;
     core.hbond.C_HA = {-0.5307601, 6.47949946, -22.39522814, -55.14303544, 708.3094524,
                        -2619.493182, 5227.88058, -6043.312116, 3806.046762, -1007.660241};
     core.hbond.C_AHD = {0.47683259, -9.54524724, 83.62557693, -420.5586777, 1337.193549,
@@ -1836,32 +1832,23 @@ std::array<double, 3> E_hbond(const std::vector<Vec3>& coordinates, const Runtim
         const double d_HA = std::sqrt(d2_HA);
         const double AHD = safe_acos(dot(AH / d_HA, DH / norm(DH)));
         const double BAH = safe_acos(dot(BA / norm(BA), HA / d_HA));
+        const double chi = torsion(H, A, B, B2);
         const double fs_AH = fade(d_HA, Fs_AH);
         const double f_AHD = fade(-std::cos(AHD), F_AHD);
         const double f_BAH = fade(-std::cos(BAH), F_BAH);
-        double chi = 0.0;
-        double E_B2BAH = 0.0;
-        if (hb.use_sp2_chi_penalty) {
-            chi = torsion(H, A, B, B2);
-            E_B2BAH = E_B2BAH_calc(chi, BAH, ramp);
-        }
         if (fs_AH != 0.0 && f_AHD != 0.0 && f_BAH != 0.0) {
             const double E_HA = f_AHD * f_BAH * polynomial_HA(d_HA, hb, ramp);
             const double E_AHD = fs_AH * f_BAH * polynomial_AHD(AHD, hb, ramp);
-            const double E = smooth_min(E_HA + E_AHD + E_B2BAH);
+            const double E = smooth_min(E_HA + E_AHD + E_B2BAH_calc(chi, BAH, ramp));
             energy += hb.WH * hb.WA * E;
-            if (E < hb.E_cutoff && d_HA <= hb.count_HA_cutoff) {
+            if (E < hb.E_cutoff) {
                 const double fs0 = fade(d_HA, {0.0, 0.1, 3.2, 3.3});
                 const double fa0 = fade(-std::cos(AHD), {-0.05, 0.0, 1.0, 1.05});
                 const double fb0 = fade(-std::cos(BAH), {-0.562949, 0.0, 1.0, 1.05});
                 if (fs0 != 0.0 && fa0 != 0.0 && fb0 != 0.0) {
-                    double E_B2BAH0 = 0.0;
-                    if (hb.use_sp2_chi_penalty) {
-                        E_B2BAH0 = E_B2BAH_calc(chi, BAH, 0.0);
-                    }
                     const double E0 = smooth_min(fa0 * fb0 * polynomial_HA(d_HA, hb, 0.0) +
                                                  fs0 * fb0 * polynomial_AHD(AHD, hb, 0.0) +
-                                                 E_B2BAH0);
+                                                 E_B2BAH_calc(chi, BAH, 0.0));
                     if (E0 < hb.E_cutoff) {
                         ++count;
                         hbonds.push_back({hb.donorRes[p], hb.acceptorRes[p]});

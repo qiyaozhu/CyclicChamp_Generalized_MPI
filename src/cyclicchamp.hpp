@@ -75,7 +75,6 @@ struct Config {
     ScheduleConfig schedule;
     double hbond_penalty = 2.0;
     double hbond_reward = 2.0;
-    bool hbond_use_sp2_chi_penalty = false;
     double thioether_closure_w_s = 3.0;
     double thioether_closure_w_cp2 = 1.0;
     double thioether_closure_w_co = 1.0;
@@ -250,13 +249,11 @@ struct HbondPacked {
     int ring_size = 0;
     double penalty = 0.0;
     double reward = 0.0;
-    bool use_sp2_chi_penalty = false;
     double WH = 1.41;
     double WA = 1.08;
     double E_cutoff = -0.25;
     double threshold = 0.0;
     double HA_max = 6.0;
-    double count_HA_cutoff = 3.0;
     std::array<double, 10> C_HA{};
     std::array<double, 10> C_AHD{};
     double xmin_HA = 0.0, xroot_HA = 0.0, xmax_HA = 0.0;
