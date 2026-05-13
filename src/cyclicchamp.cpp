@@ -1835,13 +1835,21 @@ double rama_score_state(const State& state, const Runtime& core)
     return score;
 }
 
-double omega_score_state(const State& state, const Runtime& core)
+double omega_for_scoring(const State& state, const Runtime& core, const std::vector<Vec3>& coordinates, int r)
+{
+    if (!core.is_thioether && r == 0 && core.n_res > 0) {
+        return amide_closing_omega_from_coordinates(coordinates, core);
+    }
+    return state.omega[static_cast<std::size_t>(r)];
+}
+
+double omega_score_state(const State& state, const Runtime& core, const std::vector<Vec3>& coordinates)
 {
     double score = 0.0;
     for (int r = 0; r < core.n_res; ++r) {
         double phi = state.phi[static_cast<std::size_t>(r)];
         double psi = state.psi[static_cast<std::size_t>(r)];
-        double omega = state.omega[static_cast<std::size_t>(r)];
+        double omega = omega_for_scoring(state, core, coordinates, r);
         if (core.omega.mirror[static_cast<std::size_t>(r)]) { phi = -phi; psi = -psi; omega = -omega; }
         double omega_deg = rad2deg(wrap_angle(omega));
         if (omega_deg < -90.0) omega_deg += 360.0;
@@ -1977,7 +1985,7 @@ Scores score_backbone(const std::vector<Vec3>& coordinates, const State& state, 
         scores.oversat = hb[2];
     }
     if (core.compute_rama) scores.rama = rama_score_state(state, core);
-    if (core.compute_omega) scores.omega = omega_score_state(state, core);
+    if (core.compute_omega) scores.omega = omega_score_state(state, core, coordinates);
     if (core.compute_thioether) scores.thioether = thioether_dihedral_score(coordinates, core);
     if (core.compute_disulfide) {
         auto ds = disulfide_score(coordinates, core, ramp);
@@ -2058,6 +2066,28 @@ double candidate_native_rmsd(const std::vector<Vec3>& coordinates, const NativeR
 }
 
 } // namespace
+
+double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core)
+{
+    if (core.n_res <= 0) throw std::runtime_error("Cannot compute closing omega without residues");
+    const int last = core.n_res - 1;
+    auto atom_index = [&](const std::vector<int>& indices, int residue, const char* label) {
+        if (static_cast<std::size_t>(residue) >= indices.size()) {
+            throw std::runtime_error(std::string("Cannot compute closing omega: missing index ") + label);
+        }
+        return indices[static_cast<std::size_t>(residue)];
+    };
+    auto coord = [&](int atom_index, const char* label) -> const Vec3& {
+        if (atom_index < 0 || static_cast<std::size_t>(atom_index) >= coordinates.size()) {
+            throw std::runtime_error(std::string("Cannot compute closing omega: missing atom ") + label);
+        }
+        return coordinates[static_cast<std::size_t>(atom_index)];
+    };
+    return torsion(coord(atom_index(core.CA, last, "last CA"), "last CA"),
+                   coord(atom_index(core.C, last, "last C"), "last C"),
+                   coord(atom_index(core.N, 0, "first N"), "first N"),
+                   coord(atom_index(core.CA, 0, "first CA"), "first CA"));
+}
 
 NativeReference build_native_reference(const Config& config, const Model& model)
 {

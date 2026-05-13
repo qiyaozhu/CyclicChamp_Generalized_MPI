@@ -55,6 +55,27 @@ void test_model(const fs::path& asset_dir)
           "topology distance");
 }
 
+void test_closing_omega_from_coordinates()
+{
+    cc::Runtime core;
+    core.n_res = 2;
+    core.CA = {0, 3};
+    core.C = {4, 1};
+    core.N = {2, 5};
+
+    std::vector<cc::Vec3> coordinates(6);
+    coordinates[3] = {0.0, 1.0, 0.0};   // last CA
+    coordinates[1] = {0.0, 0.0, 0.0};   // last C
+    coordinates[2] = {1.0, 0.0, 0.0};   // first N
+    coordinates[0] = {1.0, -1.0, 0.0};  // first CA, trans
+    double omega = cc::amide_closing_omega_from_coordinates(coordinates, core);
+    check(std::abs(std::abs(omega) - cc::kPi) < 1e-14, "closing omega trans");
+
+    coordinates[0] = {1.0, 1.0, 0.0}; // first CA, cis
+    omega = cc::amide_closing_omega_from_coordinates(coordinates, core);
+    check(std::abs(omega) < 1e-14, "closing omega cis");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -65,6 +86,7 @@ int main(int argc, char** argv)
         test_seed();
         test_config_defaults();
         test_model(asset_dir);
+        test_closing_omega_from_coordinates();
         std::cout << "unit tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << "unit test failure: " << e.what() << "\n";

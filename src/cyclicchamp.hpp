@@ -366,6 +366,7 @@ std::filesystem::path resolve_asset_dir(const std::string& requested);
 Model build_model(const Config& config, const std::filesystem::path& asset_dir);
 Runtime build_runtime(const Model& model, Config& config, const std::filesystem::path& asset_dir);
 NativeReference build_native_reference(const Config& config, const Model& model);
+double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core);
 
 TrajectoryResult run_trajectory(int trajectory_id,
                                 int rank,
