@@ -1,0 +1,19 @@
+{
+  "sequence": ["GLY", "ALA", "DALA", "SAR", "PRO", "GLY"],
+  "pdb_sequence": ["GLY", "ALA", "DAL", "SAR", "PRO", "GLY"],
+  "cyclization": {"type": "amide", "thioether_res": null},
+  "disulfides": [],
+  "num_trajectories": 2,
+  "steps": 10,
+  "seed": 1234,
+  "write_pdb": true,
+  "verbose": false,
+  "criteria": {
+    "cyc": 1000000000000,
+    "rep_factor": 1000000000000,
+    "rama_factor": 1000000000000,
+    "hbond_count": 0,
+    "oversat": 1000000000000,
+    "disulfide": 1000000000000
+  }
+}

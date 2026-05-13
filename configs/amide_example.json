@@ -1,0 +1,11 @@
+{
+  "sequence": ["GLY", "ALA", "DALA", "SAR", "PRO", "GLY"],
+  "pdb_sequence": ["GLY", "ALA", "DAL", "SAR", "PRO", "GLY"],
+  "cyclization": {"type": "amide", "thioether_res": null},
+  "disulfides": [],
+  "num_trajectories": 20,
+  "steps": 10000,
+  "seed": 2026,
+  "write_pdb": true,
+  "verbose": true
+}

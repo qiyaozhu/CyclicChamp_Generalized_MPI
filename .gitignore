@@ -1,0 +1,4 @@
+build/
+run_output/
+test_run*/
+.DS_Store

@@ -1,0 +1,11 @@
+{
+  "sequence": ["ALA", "SAR", "DALA", "NALA", "PRO", "CYS"],
+  "pdb_sequence": ["ALA", "SAR", "DAL", "ALA", "PRO", "CYS"],
+  "cyclization": {"type": "thioether", "thioether_res": 6},
+  "disulfides": [],
+  "num_trajectories": 20,
+  "steps": 10000,
+  "seed": 2026,
+  "write_pdb": true,
+  "verbose": true
+}
