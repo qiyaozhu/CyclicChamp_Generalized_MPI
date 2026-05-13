@@ -25,7 +25,7 @@ struct Mat3 {
 
 struct Weights {
     double cyc = 10.0;
-    double rep = 0.5;
+    double rep = 1.0;
     std::optional<double> hbond;
     double rama = 0.5;
     double omega = 1.0;
@@ -50,7 +50,7 @@ struct ScheduleConfig {
 
 struct Criteria {
     double cyc = 1.0;
-    double rep_factor = 3.0;
+    double rep_factor = 4.0;
     double rama_factor = 8.0;
     std::optional<int> hbond_count;
     double oversat = 0.0;
@@ -148,6 +148,9 @@ struct Idx {
     int N = -1;
     int H = -1;
     int CA = -1;
+    int HA = -1;
+    int HA1 = -1;
+    int HA2 = -1;
     int C = -1;
     int O = -1;
     int OXT = -1;
@@ -202,6 +205,7 @@ struct GeometryArrays {
     std::vector<double> CNCa, NCaC, CaCN, CaCO, OCaCOXT, CaNH, NCaCO, CCaNH;
     std::vector<double> NCaCb, CNCaCb, CaCbS, CbSCp, CaNCm, CCaNCm;
     std::vector<double> CaCbCg, NCaCbCg, CbCgCd, CaCbCgCd;
+    std::vector<double> CaHa, NCaHa, CbNCaHa, CaHa1, NCaHa1, CNCaHa1, CaHa2, NCaHa2, H1NCaHa2;
 };
 
 struct RamaPacked {
@@ -318,7 +322,7 @@ struct Runtime {
     std::vector<std::string> sequence;
     bool is_thioether = false;
     int thioether_res = -1;
-    std::vector<int> N, H, CA, C, O, OXT, CB, CN, SG, CG, CD;
+    std::vector<int> N, H, CA, HA, HA1, HA2, C, O, OXT, CB, CN, SG, CG, CD;
     int linker_CP2 = -1, linker_CO = -1, linker_OP1 = -1;
     double linker_SCp = 0.0, linker_CpCo = 0.0, linker_CoN = 0.0, linker_CoO = 0.0;
     double linker_SCpCo = 0.0, linker_CpCoN = 0.0, linker_CpCoO = 0.0, linker_NCpCoO = 0.0;

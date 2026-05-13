@@ -369,33 +369,45 @@ ResidueGeometry geometry_for_residue(const Residue& res)
     if (res.family == "gly") {
         set("CN", 1.329); set("NCa", 1.458); set("CaC", 1.523); set("CO", 1.231); set("NH", 1.010);
         set("CNCa", deg2rad(121.7)); set("NCaC", deg2rad(111.2)); set("CaCN", deg2rad(116.2));
-        set("CaCO", deg2rad(120.8)); set("CaNH", deg2rad(119.2)); set("NCaCO", kPi); set("CCaNH", kPi);
+        set("CaCO", deg2rad(120.8)); set("CaNH", deg2rad(119.2));
+        set("CaHa1", 1.090168); set("NCaHa1", deg2rad(180.0 - 70.5)); set("CNCaHa1", deg2rad(121.4));
+        set("CaHa2", 1.089353); set("NCaHa2", deg2rad(180.0 - 70.5)); set("H1NCaHa2", deg2rad(117.2));
+        set("NCaCO", kPi); set("CCaNH", kPi);
     } else if (res.family == "ala") {
         set("CN", 1.329); set("NCa", 1.458); set("CaC", 1.523); set("CO", 1.231); set("NH", 1.010);
         set("CaCb", 1.522); set("CNCa", deg2rad(121.7)); set("NCaC", deg2rad(111.2)); set("CaCN", deg2rad(116.2));
         set("CaCO", deg2rad(120.8)); set("CaNH", deg2rad(119.2)); set("NCaCb", deg2rad(110.4));
-        set("CNCaCb", deg2rad(-122.8)); set("NCaCO", kPi); set("CCaNH", kPi);
+        set("CNCaCb", deg2rad(-122.8)); set("CaHa", 1.090078); set("NCaHa", deg2rad(180.0 - 71.9));
+        set("CbNCaHa", deg2rad(-119.0)); set("NCaCO", kPi); set("CCaNH", kPi);
     } else if (res.family == "nala") {
         set("CN", 1.329); set("NCa", 1.458); set("CaC", 1.523); set("CO", 1.231); set("CaCb", 1.522);
         set("NCm", 1.449); set("CNCa", deg2rad(121.7)); set("NCaC", deg2rad(111.2)); set("CaCN", deg2rad(116.2));
         set("CaCO", deg2rad(120.8)); set("NCaCb", deg2rad(110.4)); set("CNCaCb", deg2rad(-122.8));
-        set("CaNCm", deg2rad(119.2)); set("CCaNCm", deg2rad(-180.0)); set("NCaCO", kPi);
+        set("CaNCm", deg2rad(119.2)); set("CCaNCm", deg2rad(-180.0));
+        set("CaHa", 1.090078); set("NCaHa", deg2rad(180.0 - 71.9)); set("CbNCaHa", deg2rad(-119.0));
+        set("NCaCO", kPi);
     } else if (res.family == "cys") {
         set("CN", 1.329); set("NCa", 1.458); set("CaC", 1.523); set("CO", 1.231); set("NH", 1.010);
         set("CaCb", 1.529); set("CbS", 1.809); set("CNCa", deg2rad(121.7)); set("NCaC", deg2rad(111.2));
         set("CaCN", deg2rad(116.2)); set("CaCO", deg2rad(120.8)); set("CaNH", deg2rad(119.2));
         set("NCaCb", deg2rad(110.6)); set("CNCaCb", deg2rad(-121.6)); set("CaCbS", deg2rad(114.1));
+        set("CaHa", 1.090059); set("NCaHa", deg2rad(180.0 - 71.5)); set("CbNCaHa", deg2rad(-119.0));
         set("OCaCOXT", kPi); set("NCaCO", kPi); set("CCaNH", kPi); set("CbSCp", deg2rad(101.5));
     } else if (res.family == "pro") {
         set("CN", 1.329); set("NCa", 1.458); set("CaC", 1.523); set("CO", 1.231); set("CaCb", 1.532);
         set("CbCg", 1.491); set("CgCd", 1.506); set("CNCa", deg2rad(121.7)); set("NCaC", deg2rad(111.2));
         set("CaCN", deg2rad(116.2)); set("CaCO", deg2rad(120.8)); set("NCaCb", deg2rad(103.0));
         set("CNCaCb", deg2rad(-119.7)); set("CaCbCg", deg2rad(104.2)); set("NCaCbCg", deg2rad(30.0));
-        set("CbCgCd", deg2rad(104.4)); set("CaCbCgCd", deg2rad(-33.9)); set("NCaCO", kPi);
+        set("CbCgCd", deg2rad(104.4)); set("CaCbCgCd", deg2rad(-33.9));
+        set("CaHa", 1.100000); set("NCaHa", deg2rad(180.0 - 70.8)); set("CbNCaHa", deg2rad(-118.0));
+        set("NCaCO", kPi);
     } else if (res.family == "sar") {
         set("CN", 1.350); set("NCa", 1.441); set("CaC", 1.532); set("CO", 1.231); set("NCm", 1.469);
         set("CNCa", deg2rad(115.1)); set("NCaC", deg2rad(112.5)); set("CaCN", deg2rad(117.3));
-        set("CaCO", deg2rad(120.8)); set("CaNCm", deg2rad(118.3)); set("CCaNCm", deg2rad(-180.0)); set("NCaCO", kPi);
+        set("CaCO", deg2rad(120.8)); set("CaNCm", deg2rad(118.3)); set("CCaNCm", deg2rad(-180.0));
+        set("CaHa1", 1.085064); set("NCaHa1", deg2rad(180.0 - 71.074925)); set("CNCaHa1", deg2rad(119.349069));
+        set("CaHa2", 1.077288); set("NCaHa2", deg2rad(180.0 - 71.017432)); set("H1NCaHa2", deg2rad(117.587394));
+        set("NCaCO", kPi);
     } else {
         throw Error("Unsupported residue family: " + res.family);
     }
@@ -442,6 +454,9 @@ void add_atom(Model& model, Idx* idx, const std::string& field, const std::strin
     if (field == "N") idx->N = atom_index;
     else if (field == "H") idx->H = atom_index;
     else if (field == "CA") idx->CA = atom_index;
+    else if (field == "HA") idx->HA = atom_index;
+    else if (field == "HA1") idx->HA1 = atom_index;
+    else if (field == "HA2") idx->HA2 = atom_index;
     else if (field == "C") idx->C = atom_index;
     else if (field == "O") idx->O = atom_index;
     else if (field == "OXT") idx->OXT = atom_index;
@@ -972,15 +987,23 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         add_atom(model, &idx, "N", "N", res.alias, r + 1, "N", res.n_lj_kind, r);
         if (res.has_H) add_atom(model, &idx, "H", "H", res.alias, r + 1, "H", "HNbb", r);
         add_atom(model, &idx, "CA", "CA", res.alias, r + 1, "C", "CAbb", r);
-        if (res.family == "ala" || res.family == "nala") {
+        if (res.family == "gly") {
+            add_atom(model, &idx, "HA1", "1HA", res.alias, r + 1, "H", "Hapo", r);
+            add_atom(model, &idx, "HA2", "2HA", res.alias, r + 1, "H", "Hapo", r);
+        } else if (res.family == "ala" || res.family == "nala") {
+            add_atom(model, &idx, "HA", "HA", res.alias, r + 1, "H", "Hapo", r);
             add_atom(model, &idx, "CB", "CB", res.alias, r + 1, "C", "CH3", r);
             if (res.is_nsub) add_atom(model, &idx, "CN", "CN", res.alias, r + 1, "C", "CH3", r);
         } else if (res.family == "cys") {
+            add_atom(model, &idx, "HA", "HA", res.alias, r + 1, "H", "Hapo", r);
             add_atom(model, &idx, "CB", "CB", res.alias, r + 1, "C", "CH2", r);
             if (res.is_thioether_cys) add_atom(model, &idx, "SG", "SG", res.alias, r + 1, "S", "SH1", r);
         } else if (res.family == "sar") {
             add_atom(model, &idx, "CN", "CA1", res.alias, r + 1, "C", "CH2", r);
+            add_atom(model, &idx, "HA1", "1HA2", res.alias, r + 1, "H", "Hapo", r);
+            add_atom(model, &idx, "HA2", "2HA2", res.alias, r + 1, "H", "Hapo", r);
         } else if (res.family == "pro") {
+            add_atom(model, &idx, "HA", "HA", res.alias, r + 1, "H", "Hapo", r);
             add_atom(model, &idx, "CB", "CB", res.alias, r + 1, "C", "CH2", r);
             add_atom(model, &idx, "CG", "CG", res.alias, r + 1, "C", "CH2", r);
             add_atom(model, &idx, "CD", "CD", res.alias, r + 1, "C", "CH2", r);
@@ -1023,6 +1046,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         const Idx& id = model.idx[r];
         add_bond(adj, id.N, id.CA); add_bond(adj, id.CA, id.C); add_bond(adj, id.C, id.O);
         add_bond(adj, id.N, id.H); add_bond(adj, id.C, id.OXT);
+        add_bond(adj, id.CA, id.HA); add_bond(adj, id.CA, id.HA1); add_bond(adj, id.CA, id.HA2);
         const Residue& res = model.residues[r];
         if (res.family == "ala" || res.family == "nala") {
             add_bond(adj, id.CA, id.CB);
@@ -1068,7 +1092,9 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         for (int r = 0; r < n; ++r) out[static_cast<std::size_t>(r)] = model.idx[static_cast<std::size_t>(r)].*member;
         return out;
     };
-    core.N = pack_idx(&Idx::N); core.H = pack_idx(&Idx::H); core.CA = pack_idx(&Idx::CA); core.C = pack_idx(&Idx::C);
+    core.N = pack_idx(&Idx::N); core.H = pack_idx(&Idx::H); core.CA = pack_idx(&Idx::CA);
+    core.HA = pack_idx(&Idx::HA); core.HA1 = pack_idx(&Idx::HA1); core.HA2 = pack_idx(&Idx::HA2);
+    core.C = pack_idx(&Idx::C);
     core.O = pack_idx(&Idx::O); core.OXT = pack_idx(&Idx::OXT); core.CB = pack_idx(&Idx::CB); core.CN = pack_idx(&Idx::CN);
     core.SG = pack_idx(&Idx::SG); core.CG = pack_idx(&Idx::CG); core.CD = pack_idx(&Idx::CD);
     core.linker_CP2 = model.linker_cp2; core.linker_CO = model.linker_co; core.linker_OP1 = model.linker_op1;
@@ -1109,6 +1135,12 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     push_geom_field(core.geom.CaNCm, geoms, "CaNCm"); push_geom_field(core.geom.CCaNCm, geoms, "CCaNCm");
     push_geom_field(core.geom.CaCbCg, geoms, "CaCbCg"); push_geom_field(core.geom.NCaCbCg, geoms, "NCaCbCg");
     push_geom_field(core.geom.CbCgCd, geoms, "CbCgCd"); push_geom_field(core.geom.CaCbCgCd, geoms, "CaCbCgCd");
+    push_geom_field(core.geom.CaHa, geoms, "CaHa"); push_geom_field(core.geom.NCaHa, geoms, "NCaHa");
+    push_geom_field(core.geom.CbNCaHa, geoms, "CbNCaHa");
+    push_geom_field(core.geom.CaHa1, geoms, "CaHa1"); push_geom_field(core.geom.NCaHa1, geoms, "NCaHa1");
+    push_geom_field(core.geom.CNCaHa1, geoms, "CNCaHa1");
+    push_geom_field(core.geom.CaHa2, geoms, "CaHa2"); push_geom_field(core.geom.NCaHa2, geoms, "NCaHa2");
+    push_geom_field(core.geom.H1NCaHa2, geoms, "H1NCaHa2");
     for (int r = 0; r < n; ++r) {
         core.T_CNCa.push_back(T(core.geom.CNCa[r]));
         core.T_NCaC.push_back(T(core.geom.NCaC[r]));
@@ -1472,6 +1504,27 @@ State propose_state_move(const State& state, const Runtime& core, int step_index
     return out;
 }
 
+void attach_alpha_h(std::vector<Vec3>& coordinates, const Runtime& core, int r, const Vec3& N, const Vec3& CA,
+                    const Vec3& CB, double sgn)
+{
+    if (core.HA[r] < 0) return;
+    coordinates[static_cast<std::size_t>(core.HA[r])] =
+        kinematic_chain(CB, N, CA, core.geom.CaHa[r], core.geom.NCaHa[r], core.geom.CbNCaHa[r] * sgn);
+}
+
+void attach_two_alpha_h(std::vector<Vec3>& coordinates, const Runtime& core, int r, const Vec3& C,
+                        const Vec3& N, const Vec3& CA)
+{
+    if (core.HA1[r] < 0) return;
+    coordinates[static_cast<std::size_t>(core.HA1[r])] =
+        kinematic_chain(C, N, CA, core.geom.CaHa1[r], core.geom.NCaHa1[r], core.geom.CNCaHa1[r]);
+    if (core.HA2[r] >= 0) {
+        coordinates[static_cast<std::size_t>(core.HA2[r])] =
+            kinematic_chain(coordinates[static_cast<std::size_t>(core.HA1[r])], N, CA,
+                            core.geom.CaHa2[r], core.geom.NCaHa2[r], core.geom.H1NCaHa2[r]);
+    }
+}
+
 void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& state, const Runtime& core)
 {
     for (int r = 0; r < core.n_res; ++r) {
@@ -1502,12 +1555,14 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
             coordinates[static_cast<std::size_t>(core.H[r])] =
                 kinematic_chain(Cprev, CA, N, core.geom.NH[r], core.geom.CaNH[r], core.geom.CCaNH[r]);
         }
+        attach_two_alpha_h(coordinates, core, r, C, N, CA);
 
         switch (core.attach_type[static_cast<std::size_t>(r)]) {
             case 1: {
                 const double sgn = core.chirality[r];
                 coordinates[static_cast<std::size_t>(core.CB[r])] =
                     kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
                 break;
             }
             case 2: {
@@ -1516,12 +1571,14 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
                     kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
                 coordinates[static_cast<std::size_t>(core.CN[r])] =
                     kinematic_chain(Cprev, CA, N, core.geom.NCm[r], core.geom.CaNCm[r], core.geom.CCaNCm[r]);
+                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
                 break;
             }
             case 3: {
                 const double sgn = core.chirality[r];
                 coordinates[static_cast<std::size_t>(core.CB[r])] =
                     kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
                 break;
             }
             case 4: {
@@ -1531,6 +1588,7 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
                 const Vec3 CB = coordinates[static_cast<std::size_t>(core.CB[r])];
                 coordinates[static_cast<std::size_t>(core.SG[r])] =
                     kinematic_chain(N, CA, CB, core.geom.CbS[r], core.geom.CaCbS[r], state.thioether_chi[1]);
+                attach_alpha_h(coordinates, core, r, N, CA, CB, sgn);
                 break;
             }
             case 5:
@@ -1541,6 +1599,7 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
                 const double sgn = core.chirality[r];
                 coordinates[static_cast<std::size_t>(core.CB[r])] =
                     kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
                 coordinates[static_cast<std::size_t>(core.CG[r])] =
                     kinematic_chain(N, CA, coordinates[static_cast<std::size_t>(core.CB[r])],
                                     core.geom.CbCg[r], core.geom.CaCbCg[r], core.geom.NCaCbCg[r] * sgn);
