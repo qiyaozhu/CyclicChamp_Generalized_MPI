@@ -1,9 +1,9 @@
 {
-  "sequence": ["ALA", "CYS", "GLY", "DCYS", "ALA"],
-  "pdb_sequence": ["ALA", "CYS", "GLY", "DCS", "ALA"],
+  "sequence": ["GLY", "NALA", "GLY", "CYS", "SAR", "PRO", "GLY", "DALA", "DCYS", "ALA", "GLY"],
+  "pdb_sequence": ["GLY", "ALA", "GLY", "CYS", "SAR", "PRO", "GLY", "DAL", "DCS", "ALA", "GLY"],
   "cyclization": {"type": "amide", "thioether_res": null},
-  "disulfides": [[2, 4]],
-  "num_trajectories": 20,
+  "disulfides": [[4, 9]],
+  "num_trajectories": 100,
   "steps": 10000,
   "seed": 2026,
   "write_pdb": true,
