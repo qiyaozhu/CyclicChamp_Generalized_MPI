@@ -1,6 +1,7 @@
 {
-  "sequence": ["ALA", "PRO", "GLY", "SAR", "GLY", "DNALA", "DPRO", "GLY", "CYS"],
-  "pdb_sequence": ["ALA", "PRO", "GLY", "SAR", "GLY", "DAL", "DPR", "GLY", "CYS"],
+  "sequence": ["ALA", "PRO", "GLY", "SAR", "GLY", "ALA", "PRO", "GLY", "CYS"],
+  "d_positions": [6, 7],
+  "n_methyl_positions": [6],
   "cyclization": {"type": "thioether", "thioether_res": 9},
   "disulfides": [],
   "num_trajectories": 100,

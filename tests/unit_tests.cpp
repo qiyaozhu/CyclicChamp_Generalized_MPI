@@ -41,7 +41,8 @@ void test_config_defaults()
 void test_model(const fs::path& asset_dir)
 {
     cc::Config cfg = cc::parse_config_json(R"json({
-      "sequence": ["GLY", "ALA", "DALA", "SAR", "PRO", "GLY"],
+      "sequence": ["GLY", "ALA", "ALA", "SAR", "PRO", "GLY"],
+      "d_positions": [3],
       "cyclization": {"type": "amide", "thioether_res": null},
       "write_pdb": false,
       "num_trajectories": 1,
@@ -54,6 +55,52 @@ void test_model(const fs::path& asset_dir)
     check(model.distances[static_cast<std::size_t>(model.idx[0].N)][static_cast<std::size_t>(model.idx[0].CA)] == 1,
           "topology distance");
 }
+
+void test_public_residue_resolution(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["BMT", "LMA", "VAL", "SAR", "PRO", "CYS"],
+      "d_positions": [1, 3],
+      "n_methyl_positions": [1, 2],
+      "backbone_fallback": {"BMT": "THR", "LMA": "ALA"},
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    check(model.sequence[0] == "DNALA", "D N-methyl fallback internal template");
+    check(model.sequence[1] == "NALA", "N-methyl fallback internal template");
+    check(model.sequence[2] == "DALA", "D alpha fallback internal template");
+    check(model.pdb_sequence[0] == "BMT", "noncanonical D PDB name is preserved");
+    check(model.pdb_sequence[2] == "DVA", "canonical D PDB name uses Rosetta code");
+    check(model.residues[2].rama_template == "VAL", "VAL Rama identity");
+    check(model.residues[2].rama_mirror, "D VAL Rama mirroring");
+    check(model.residues[2].omega_table == "valile", "VAL omega table");
+
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    check(core.omega.table_code[2] == 3, "VAL/ILE omega table code");
+    check(core.rama.mirror[2] != 0, "D VAL runtime Rama mirror");
+}
+
+void test_disulfide_spline_assets(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["CYS", "GLY", "ALA", "CYS", "GLY", "ALA"],
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "disulfides": [[1, 4]],
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    check(core.compute_disulfide, "disulfide scoring should be active");
+    check(std::isfinite(core.disulfide.CaCbCb.eval(90.0)), "CaCbCb spline eval finite");
+    check(std::isfinite(core.disulfide.CaCbCbCa.eval(180.0)), "CaCbCbCa spline eval finite");
+    check(std::isfinite(core.disulfide.NCaCaC.eval(180.0)), "NCaCaC spline eval finite");
+}
+
 
 void test_closing_omega_from_coordinates()
 {
@@ -86,6 +133,8 @@ int main(int argc, char** argv)
         test_seed();
         test_config_defaults();
         test_model(asset_dir);
+        test_public_residue_resolution(asset_dir);
+        test_disulfide_spline_assets(asset_dir);
         test_closing_omega_from_coordinates();
         std::cout << "unit tests passed\n";
     } catch (const std::exception& e) {

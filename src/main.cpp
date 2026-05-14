@@ -127,12 +127,18 @@ int main(int argc, char** argv)
             fs::create_directories(config.outdir);
             cc::write_manifest(config, model, size, seed, fs::path(config.outdir) / "run_manifest.json");
             if (config.verbose) {
+                std::ostringstream internal_sequence;
+                for (std::size_t i = 0; i < model.sequence.size(); ++i) {
+                    if (i != 0) internal_sequence << ' ';
+                    internal_sequence << model.sequence[i];
+                }
                 std::cerr << "cyclicchamp_sampler ranks=" << size
                           << " trajectories=" << config.num_trajectories
                           << " steps=" << config.steps
                           << " atoms=" << model.n_atoms
                           << " residues=" << model.n_res
-                          << " seed=" << seed << "\n";
+                          << " seed=" << seed
+                          << " internal_sequence=" << internal_sequence.str() << "\n";
             }
         }
         MPI_Barrier(MPI_COMM_WORLD);

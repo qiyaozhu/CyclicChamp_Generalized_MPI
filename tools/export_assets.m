@@ -54,6 +54,9 @@ write_plain_numbers(fid, pot.beta(:));
 fprintf(fid, "END\n");
 clear cleanup;
 
+
+write_disulfide_splines(source_root, mf_dst);
+
 copyfile(fullfile(source_root, "OmegaMap", "*.txt"), omega_dst);
 copyfile(fullfile(source_root, "Residue_types", "*.txt"), res_dst);
 copyfile(fullfile(source_root, "my_functions", "centroid_*"), mf_dst);
@@ -73,4 +76,61 @@ for i = 1:numel(values)
         fprintf(fid, " ");
     end
 end
+end
+
+
+function write_disulfide_splines(source_root, mf_dst)
+fid = fopen(fullfile(mf_dst, "disulfide_splines.table"), "w");
+cleanup = onCleanup(@() fclose(fid));
+fprintf(fid, "CYCLICCHAMP_DISULFIDE_SPLINES_V1\n");
+write_disulfide_spline(fid, "CaCbCb", fullfile(source_root, "my_functions", "centroid_CaCbCb_angle_score"), true);
+write_disulfide_spline(fid, "CaCbCbCa", fullfile(source_root, "my_functions", "centroid_CaCbCbCa_dihedral_score"), false);
+write_disulfide_spline(fid, "NCaCaC", fullfile(source_root, "my_functions", "centroid_backbone_dihedral_score"), false);
+fprintf(fid, "END\n");
+end
+
+function write_disulfide_spline(fid, label, hist_file, prepend)
+[min_val, max_val, step_size, values] = read_histogram_asset(hist_file);
+x = min_val:step_size:max_val;
+y = values;
+if prepend
+    x = [0, x];
+    y = [100; y(:)];
+end
+pp = spline(x, y);
+[breaks, coeffs] = unmkpp(pp);
+fprintf(fid, "spline %s %d\n", label, numel(breaks));
+fprintf(fid, "breaks\n");
+write_plain_numbers(fid, breaks(:));
+fprintf(fid, "coefficients\n");
+write_plain_numbers(fid, reshape(coeffs.', [], 1));
+end
+
+function [min_val, max_val, step_size, data_values] = read_histogram_asset(hist_file)
+fid = fopen(hist_file, "rt");
+if fid == -1
+    error("Could not open histogram file: %s", hist_file);
+end
+cleanup = onCleanup(@() fclose(fid));
+min_val = NaN;
+max_val = NaN;
+step_size = NaN;
+data_values = [];
+while ~feof(fid)
+    line = fgetl(fid);
+    if contains(line, '@minimum')
+        min_val = sscanf(line, '@minimum %f');
+    elseif contains(line, '@maximum')
+        max_val = sscanf(line, '@maximum %f');
+    elseif contains(line, '@step')
+        step_size = sscanf(line, '@step %f');
+    elseif ~startsWith(line, '#') && ~startsWith(line, '@') && ~isempty(line)
+        data_values = [data_values; sscanf(line, '%f')]; %#ok<AGROW>
+    end
+end
+expected_bins = round((max_val - min_val) / step_size);
+if numel(data_values) ~= expected_bins
+    error("Histogram bin number is incorrect in %s", hist_file);
+end
+data_values = [data_values; data_values(end)];
 end

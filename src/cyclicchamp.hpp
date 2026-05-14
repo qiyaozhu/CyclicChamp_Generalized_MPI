@@ -25,10 +25,10 @@ struct Mat3 {
 
 struct Weights {
     double cyc = 10.0;
-    double rep = 1.0;
+    double rep = 0.55;
     std::optional<double> hbond;
-    double rama = 0.5;
-    double omega = 1.0;
+    double rama = 0.45;
+    double omega = 0.4;
     double thioether_dihedral = 1.0;
     double disulfide = 9.0;
 };
@@ -51,7 +51,7 @@ struct ScheduleConfig {
 struct Criteria {
     double cyc = 1.0;
     double rep_factor = 4.0;
-    double rama_factor = 8.0;
+    double rama_factor = 6.0;
     std::optional<int> hbond_count;
     double oversat = 0.0;
     std::optional<double> disulfide;
@@ -59,6 +59,9 @@ struct Criteria {
 
 struct Config {
     std::vector<std::string> sequence{"GLY", "GLY", "GLY", "GLY", "GLY", "GLY", "GLY"};
+    std::vector<int> d_positions;
+    std::vector<int> n_methyl_positions;
+    std::vector<std::array<std::string, 2>> backbone_fallback;
     std::vector<std::string> pdb_sequence;
     std::string cyclization_type = "amide";
     std::optional<int> thioether_res;
@@ -163,6 +166,13 @@ struct Idx {
 
 struct Residue {
     std::string name;
+    std::string input_name;
+    std::string backbone_name;
+    std::string rama_template;
+    bool rama_mirror = false;
+    std::string omega_table = "all";
+    bool omega_mirror = false;
+    bool is_prepro_trigger = false;
     std::string family;
     std::string alias;
     int index = 0;
@@ -178,7 +188,11 @@ struct Residue {
 
 struct Model {
     std::vector<std::string> sequence;
+    std::vector<std::string> input_sequence;
+    std::vector<std::string> backbone_sequence;
     std::vector<std::string> pdb_sequence;
+    std::vector<unsigned char> is_d;
+    std::vector<unsigned char> is_nsub;
     int n_res = 0;
     bool is_thioether = false;
     int thioether_res = -1;
@@ -266,7 +280,8 @@ struct HbondPacked {
 };
 
 struct Spline {
-    std::vector<double> x, y, y2;
+    std::vector<double> breaks;
+    std::vector<std::array<double, 4>> coeff;
     double eval(double xq) const;
 };
 

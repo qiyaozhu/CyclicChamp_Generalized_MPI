@@ -1,0 +1,12 @@
+{
+  "schema": "cyclicchamp_run_manifest_v1",
+  "num_trajectories": 100,
+  "steps": 10000,
+  "mpi_size": 16,
+  "seed": 2026,
+  "asset_dir": "/mnt/ceph/users/qzhu1/CyclicChamp_Generalized_MPI/assets/v1",
+  "cyclization_type": "amide",
+  "n_res": 11,
+  "n_atoms": 78,
+  "sequence": ["GLY", "NALA", "GLY", "PRO", "GLY", "DALA", "GLY", "DNALA", "GLY", "SAR", "GLY"]
+}

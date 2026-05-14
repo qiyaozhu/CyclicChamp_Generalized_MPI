@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 
 import scipy.io
+from scipy.interpolate import CubicSpline
 
 
 def write_numbers(handle, values, per_line=8):
@@ -55,13 +56,17 @@ def export_rama(src: Path, dst: Path) -> None:
 
 
 def rama_metadata(template: str, is_prepro: bool) -> tuple[str, str]:
-    if template == "GLY":
-        return "GLY", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template in {"ALA", "DALA"}:
+    canonical = {
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
+        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
+    }
+    if template in canonical:
+        return template, "prepro.ramaProb" if is_prepro else "all.ramaProb"
+    if template == "DALA":
         return "ALA", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template in {"CYS", "DCYS"}:
+    if template == "DCYS":
         return "CYS", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template in {"PRO", "DPRO"}:
+    if template == "DPRO":
         return "PRO", "prepro.ramaProb" if is_prepro else "all.ramaProb"
     if template in {"NALA", "DNALA"}:
         return (
@@ -76,6 +81,62 @@ def rama_metadata(template: str, is_prepro: bool) -> tuple[str, str]:
             "sarcosine_ramatable_prepro_MM.txt" if is_prepro else "sarcosine_ramatable_MM.txt",
         )
     raise ValueError(f"unsupported Rama template {template}")
+
+
+def read_histogram(path: Path) -> tuple[float, float, float, list[float]]:
+    min_val = max_val = step = None
+    values: list[float] = []
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("@minimum"):
+            min_val = float(line.split()[1])
+        elif line.startswith("@maximum"):
+            max_val = float(line.split()[1])
+        elif line.startswith("@step"):
+            step = float(line.split()[1])
+        elif not line.startswith("@"):
+            values.append(float(line))
+    if min_val is None or max_val is None or step is None:
+        raise ValueError(f"incomplete histogram metadata: {path}")
+    expected = round((max_val - min_val) / step)
+    if len(values) != expected:
+        raise ValueError(f"histogram bin number is incorrect: {path}")
+    values.append(values[-1])
+    return min_val, max_val, step, values
+
+
+def inclusive_range(min_val: float, step: float, max_val: float) -> list[float]:
+    n = round((max_val - min_val) / step)
+    return [min_val + i * step for i in range(n + 1)]
+
+
+def export_disulfide_splines(src: Path, dst: Path) -> None:
+    mf_dst = dst / "my_functions"
+    mf_dst.mkdir(parents=True, exist_ok=True)
+    specs = [
+        ("CaCbCb", "centroid_CaCbCb_angle_score", True),
+        ("CaCbCbCa", "centroid_CaCbCbCa_dihedral_score", False),
+        ("NCaCaC", "centroid_backbone_dihedral_score", False),
+    ]
+    with (mf_dst / "disulfide_splines.table").open("w") as handle:
+        handle.write("CYCLICCHAMP_DISULFIDE_SPLINES_V1\n")
+        for label, filename, prepend in specs:
+            min_val, max_val, step, values = read_histogram(src / "my_functions" / filename)
+            x = inclusive_range(min_val, step, max_val)
+            y = values
+            if prepend:
+                x = [0.0] + x
+                y = [100.0] + y
+            spline = CubicSpline(x, y, bc_type="not-a-knot")
+            coeff = spline.c.T.reshape(-1)
+            handle.write(f"spline {label} {len(x)}\n")
+            handle.write("breaks\n")
+            write_numbers(handle, x)
+            handle.write("coefficients\n")
+            write_numbers(handle, coeff, per_line=4)
+        handle.write("END\n")
 
 
 def export_thioether(src: Path, dst: Path) -> None:
@@ -117,6 +178,7 @@ def main() -> None:
     args.dest.mkdir(parents=True, exist_ok=True)
     export_rama(args.source, args.dest)
     export_thioether(args.source, args.dest)
+    export_disulfide_splines(args.source, args.dest)
     copy_text_assets(args.source, args.dest)
 
 

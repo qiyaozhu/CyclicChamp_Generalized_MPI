@@ -239,25 +239,249 @@ std::string pdb_resname(const std::string& name)
     throw Error("No PDB residue code for template: " + name);
 }
 
-std::vector<std::string> normalize_sequence(const std::vector<std::string>& sequence)
+const std::vector<std::string>& supported_backbone_identities()
+{
+    static const std::vector<std::string> names{"ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
+        "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL", "SAR"};
+    return names;
+}
+
+const std::vector<std::string>& d_residue_codes()
+{
+    static const std::vector<std::string> codes{"DAL", "DCS", "DAS", "DGU", "DPH", "DHI", "DIL", "DLY",
+        "DLE", "DME", "DAN", "DPR", "DGN", "DAR", "DSE", "DTH", "DVA", "DTR", "DTY"};
+    return codes;
+}
+
+bool contains_name(const std::vector<std::string>& values, const std::string& name)
+{
+    return std::find(values.begin(), values.end(), name) != values.end();
+}
+
+bool is_supported_backbone_identity(const std::string& name)
+{
+    return contains_name(supported_backbone_identities(), upper(name));
+}
+
+bool is_canonical_backbone_identity(const std::string& name)
+{
+    const std::string n = upper(name);
+    return n != "SAR" && is_supported_backbone_identity(n);
+}
+
+bool is_d_residue_code(const std::string& name)
+{
+    return contains_name(d_residue_codes(), upper(name));
+}
+
+std::string d_pdb_resname(const std::string& backbone_name)
+{
+    const std::string n = upper(backbone_name);
+    if (n == "ALA") return "DAL";
+    if (n == "CYS") return "DCS";
+    if (n == "ASP") return "DAS";
+    if (n == "GLU") return "DGU";
+    if (n == "PHE") return "DPH";
+    if (n == "HIS") return "DHI";
+    if (n == "ILE") return "DIL";
+    if (n == "LYS") return "DLY";
+    if (n == "LEU") return "DLE";
+    if (n == "MET") return "DME";
+    if (n == "ASN") return "DAN";
+    if (n == "PRO") return "DPR";
+    if (n == "GLN") return "DGN";
+    if (n == "ARG") return "DAR";
+    if (n == "SER") return "DSE";
+    if (n == "THR") return "DTH";
+    if (n == "VAL") return "DVA";
+    if (n == "TRP") return "DTR";
+    if (n == "TYR") return "DTY";
+    throw Error("No Rosetta D residue code for " + backbone_name);
+}
+
+std::string output_residue_name(const std::string& base_name, const std::string& backbone_name, bool is_d)
+{
+    if (!is_supported_backbone_identity(base_name) || !is_d || !is_canonical_backbone_identity(backbone_name)) return base_name;
+    return d_pdb_resname(backbone_name);
+}
+
+std::string infer_internal_template(const std::string& backbone_name, bool is_d, bool is_nme)
+{
+    const std::string n = upper(backbone_name);
+    if (n == "SAR") return "SAR";
+    if (n == "GLY") return "GLY";
+    if (n == "PRO") return is_d ? "DPRO" : "PRO";
+    if (n == "CYS") return is_d ? "DCYS" : "CYS";
+    if (is_nme) return is_d ? "DNALA" : "NALA";
+    return is_d ? "DALA" : "ALA";
+}
+
+std::array<std::string, 2> scoring_identities(const std::string& backbone_name, const std::string& internal_template, bool is_nme)
+{
+    const std::string backbone = upper(backbone_name);
+    const std::string internal = upper(internal_template);
+    std::string rama_template;
+    if (internal == "SAR") rama_template = "SAR";
+    else if (is_nme && internal != "PRO" && internal != "DPRO") rama_template = internal[0] == 'D' ? "DNALA" : "NALA";
+    else rama_template = backbone;
+
+    std::string omega_table;
+    if (backbone == "SAR" || backbone == "GLY") omega_table = "gly";
+    else if (backbone == "PRO") omega_table = "pro";
+    else if (backbone == "VAL" || backbone == "ILE") omega_table = "valile";
+    else omega_table = "all";
+    return {rama_template, omega_table};
+}
+
+struct ResolvedResidues {
+    std::vector<std::string> input_sequence;
+    std::vector<std::string> backbone_sequence;
+    std::vector<std::string> internal_sequence;
+    std::vector<std::string> pdb_sequence;
+    std::vector<unsigned char> is_d;
+    std::vector<unsigned char> is_nsub;
+    std::vector<unsigned char> is_pro;
+    std::vector<unsigned char> is_prepro_trigger;
+    std::vector<std::string> rama_template;
+    std::vector<unsigned char> rama_mirror;
+    std::vector<std::string> omega_table;
+    std::vector<unsigned char> omega_mirror;
+};
+
+std::vector<std::string> normalize_public_sequence(const std::vector<std::string>& sequence)
 {
     std::vector<std::string> out;
     for (std::string name : sequence) {
         name = upper(trim(name));
         if (name.empty()) continue;
-        if (name == "DCS" || name == "DCY") name = "DCYS";
-        if (name == "DAL") name = "DALA";
-        if (name == "NAL") name = "NALA";
-        if (name == "DNA") name = "DNALA";
-        if (name == "DPR") name = "DPRO";
-        static const std::vector<std::string> allowed = {
-            "GLY", "ALA", "DALA", "SAR", "NALA", "DNALA", "CYS", "DCYS", "PRO", "DPRO"};
-        if (std::find(allowed.begin(), allowed.end(), name) == allowed.end()) {
-            throw Error("Unsupported residue type: " + name);
-        }
+        if (name.size() != 3) throw Error("config.sequence entries must be 3-letter PDB/Rosetta residue names");
         out.push_back(name);
     }
+    if (out.empty()) throw Error("config.sequence must contain at least one residue name");
     return out;
+}
+
+std::vector<unsigned char> normalize_position_mask(const std::vector<int>& positions, int n, const std::string& label)
+{
+    std::vector<unsigned char> mask(static_cast<std::size_t>(n), 0);
+    std::vector<int> seen;
+    for (int pos : positions) {
+        if (pos < 1 || pos > n) throw Error(label + " must contain residue indices between 1 and " + std::to_string(n));
+        if (std::find(seen.begin(), seen.end(), pos) != seen.end()) throw Error(label + " contains duplicate residue indices");
+        seen.push_back(pos);
+        mask[static_cast<std::size_t>(pos - 1)] = 1;
+    }
+    return mask;
+}
+
+std::vector<std::array<std::string, 2>> normalize_backbone_fallback(const std::vector<std::array<std::string, 2>>& raw)
+{
+    std::vector<std::array<std::string, 2>> out;
+    std::vector<std::string> keys;
+    for (auto pair : raw) {
+        pair[0] = upper(trim(pair[0]));
+        pair[1] = upper(trim(pair[1]));
+        if (pair[0].empty() || pair[1].empty()) throw Error("config.backbone_fallback entries must not be empty");
+        if (pair[0].size() != 3 || pair[1].size() != 3) throw Error("config.backbone_fallback keys and values must be 3-letter residue names");
+        if (std::find(keys.begin(), keys.end(), pair[0]) != keys.end()) throw Error("config.backbone_fallback contains duplicate residue keys");
+        if (is_supported_backbone_identity(pair[0])) throw Error("config.backbone_fallback should only contain noncanonical keys; remove " + pair[0]);
+        if (is_d_residue_code(pair[1])) throw Error("config.backbone_fallback values must be L/base residue names, not D residue codes");
+        if (!is_supported_backbone_identity(pair[1])) throw Error("config.backbone_fallback has unsupported fallback value: " + pair[1]);
+        keys.push_back(pair[0]);
+        out.push_back(pair);
+    }
+    return out;
+}
+
+ResolvedResidues resolve_residue_inputs(const Config& config)
+{
+    ResolvedResidues resolved;
+    resolved.input_sequence = normalize_public_sequence(config.sequence);
+    const int n = static_cast<int>(resolved.input_sequence.size());
+    const auto d_mask = normalize_position_mask(config.d_positions, n, "config.d_positions");
+    const auto nme_mask = normalize_position_mask(config.n_methyl_positions, n, "config.n_methyl_positions");
+    const auto fallback = normalize_backbone_fallback(config.backbone_fallback);
+    std::vector<unsigned char> used(fallback.size(), 0);
+
+    resolved.backbone_sequence.resize(n);
+    resolved.internal_sequence.resize(n);
+    resolved.pdb_sequence.resize(n);
+    resolved.is_d = d_mask;
+    resolved.is_nsub.resize(n);
+    resolved.is_pro.resize(n);
+    resolved.is_prepro_trigger.resize(n);
+    resolved.rama_template.resize(n);
+    resolved.rama_mirror = d_mask;
+    resolved.omega_table.resize(n);
+    resolved.omega_mirror = d_mask;
+
+    for (int r = 0; r < n; ++r) {
+        const std::string base_name = resolved.input_sequence[static_cast<std::size_t>(r)];
+        if (is_d_residue_code(base_name)) {
+            throw Error("config.sequence uses D residue code " + base_name + ". Use the L/base code plus config.d_positions");
+        }
+
+        std::string backbone_name;
+        if (is_supported_backbone_identity(base_name)) {
+            backbone_name = base_name;
+        } else {
+            int idx = -1;
+            for (std::size_t i = 0; i < fallback.size(); ++i) {
+                if (fallback[i][0] == base_name) { idx = static_cast<int>(i); break; }
+            }
+            if (idx < 0) throw Error("config.backbone_fallback must provide a canonical/SAR fallback for noncanonical residue " + base_name);
+            backbone_name = fallback[static_cast<std::size_t>(idx)][1];
+            used[static_cast<std::size_t>(idx)] = 1;
+        }
+
+        if (d_mask[static_cast<std::size_t>(r)] && (backbone_name == "GLY" || backbone_name == "SAR")) {
+            throw Error("config.d_positions includes achiral residue " + backbone_name);
+        }
+        if (nme_mask[static_cast<std::size_t>(r)] && backbone_name == "GLY") {
+            throw Error("Use SAR, not GLY plus config.n_methyl_positions, for N-methyl glycine");
+        }
+        if (nme_mask[static_cast<std::size_t>(r)] && backbone_name == "SAR") {
+            throw Error("SAR already encodes N-methyl glycine; remove it from config.n_methyl_positions");
+        }
+        if (nme_mask[static_cast<std::size_t>(r)] && backbone_name == "CYS") {
+            throw Error("N-methyl CYS topology is not supported by the current internal residue palette");
+        }
+
+        const bool is_d = d_mask[static_cast<std::size_t>(r)] != 0;
+        const bool is_nme = nme_mask[static_cast<std::size_t>(r)] != 0;
+        const std::string internal = infer_internal_template(backbone_name, is_d, is_nme);
+        const auto scoring = scoring_identities(backbone_name, internal, is_nme);
+
+        resolved.backbone_sequence[static_cast<std::size_t>(r)] = backbone_name;
+        resolved.internal_sequence[static_cast<std::size_t>(r)] = internal;
+        resolved.pdb_sequence[static_cast<std::size_t>(r)] = output_residue_name(base_name, backbone_name, is_d);
+        resolved.is_nsub[static_cast<std::size_t>(r)] = static_cast<unsigned char>(internal == "SAR" || internal == "NALA" || internal == "DNALA");
+        resolved.is_pro[static_cast<std::size_t>(r)] = static_cast<unsigned char>(backbone_name == "PRO");
+        resolved.is_prepro_trigger[static_cast<std::size_t>(r)] = static_cast<unsigned char>(internal == "SAR" || internal == "NALA" || internal == "DNALA" || internal == "PRO" || internal == "DPRO");
+        resolved.rama_template[static_cast<std::size_t>(r)] = scoring[0];
+        resolved.omega_table[static_cast<std::size_t>(r)] = scoring[1];
+    }
+
+    for (std::size_t i = 0; i < used.size(); ++i) {
+        if (!used[i]) throw Error("config.backbone_fallback contains unused key: " + fallback[i][0]);
+    }
+    return resolved;
+}
+
+void apply_resolved_metadata(Residue& res, const ResolvedResidues& resolved, int r0)
+{
+    const auto r = static_cast<std::size_t>(r0);
+    res.input_name = resolved.input_sequence[r];
+    res.backbone_name = resolved.backbone_sequence[r];
+    res.alias = resolved.pdb_sequence[r];
+    res.is_d = resolved.is_d[r] != 0;
+    res.is_nsub = resolved.is_nsub[r] != 0;
+    res.is_pro = resolved.is_pro[r] != 0;
+    res.is_prepro_trigger = resolved.is_prepro_trigger[r] != 0;
+    res.rama_template = resolved.rama_template[r];
+    res.rama_mirror = resolved.rama_mirror[r] != 0;
+    res.omega_table = resolved.omega_table[r];
+    res.omega_mirror = resolved.omega_mirror[r] != 0;
 }
 
 std::vector<std::string> json_string_array(const json::Value& value, const std::string& label)
@@ -267,6 +491,38 @@ std::vector<std::string> json_string_array(const json::Value& value, const std::
     std::vector<std::string> out;
     for (std::size_t i = 0; i < value.array.size(); ++i) {
         out.push_back(json::as_string(value.array[i], label + "[" + std::to_string(i) + "]"));
+    }
+    return out;
+}
+
+std::vector<int> json_int_array(const json::Value& value, const std::string& label)
+{
+    if (value.is_null()) return {};
+    if (value.is_number()) return {json::as_int(value, label)};
+    if (!value.is_array()) throw json::Error(label + " must be an integer or integer array");
+    std::vector<int> out;
+    for (std::size_t i = 0; i < value.array.size(); ++i) {
+        out.push_back(json::as_int(value.array[i], label + "[" + std::to_string(i) + "]"));
+    }
+    return out;
+}
+
+std::vector<std::array<std::string, 2>> parse_backbone_fallback_json(const json::Value& value)
+{
+    if (value.is_null()) return {};
+    std::vector<std::array<std::string, 2>> out;
+    if (value.is_object()) {
+        for (const auto& item : value.object) {
+            out.push_back({item.first, json::as_string(item.second, "backbone_fallback." + item.first)});
+        }
+        return out;
+    }
+    if (!value.is_array()) throw json::Error("backbone_fallback must be an object or array of pairs");
+    for (std::size_t i = 0; i < value.array.size(); ++i) {
+        const auto& row = value.array[i];
+        if (!row.is_array() || row.array.size() != 2) throw json::Error("backbone_fallback entries must be two-element arrays");
+        out.push_back({json::as_string(row.array[0], "backbone_fallback[][0]"),
+                       json::as_string(row.array[1], "backbone_fallback[][1]")});
     }
     return out;
 }
@@ -419,6 +675,11 @@ Residue residue_definition(const std::string& name, int r_1based, bool is_thioet
     const std::string n = upper(name);
     Residue res;
     res.name = n;
+    res.input_name = n;
+    res.backbone_name = n;
+    res.rama_template = n;
+    res.rama_mirror = !n.empty() && n[0] == 'D';
+    res.omega_mirror = res.rama_mirror;
     res.index = r_1based;
     res.is_d = n.rfind("D", 0) == 0;
     res.is_nsub = (n == "SAR" || n == "NALA" || n == "DNALA");
@@ -567,7 +828,7 @@ struct RamaEntry {
     bool is_prepro = false;
     bool mirror = false;
     double allowed_energy_cutoff = 12.0;
-    int cache_version = 1;
+    int cache_version = 2;
     int n_bins = 36;
     double step = deg2rad(10.0);
     std::array<double, 2> offset_deg{0.0, 0.0};
@@ -582,11 +843,6 @@ std::string rama_cache_name(const std::string& residue_name, bool use_prepro)
     return "rama_prepro_" + upper(residue_name) + "_" + (use_prepro ? "prepro" : "normal") + ".table";
 }
 
-bool is_prepro_trigger(const std::string& name)
-{
-    const std::string n = upper(name);
-    return n == "PRO" || n == "DPRO" || n == "SAR" || n == "NALA" || n == "DNALA";
-}
 
 RamaEntry load_rama_entry(const fs::path& path)
 {
@@ -629,7 +885,7 @@ RamaEntry load_rama_entry(const fs::path& path)
             throw Error("Unexpected token in Rama asset " + path.string() + ": " + token);
         }
     }
-    require(e.cache_version == 1, "Unsupported Rama cache version in " + path.string());
+    require(e.cache_version == 2, "Unsupported Rama cache version in " + path.string());
     require(e.n_bins == 36, "Unsupported Rama bin count in " + path.string());
     require(std::abs(e.step - deg2rad(10.0)) < 1e-12, "Unsupported Rama step in " + path.string());
     require(e.map.size() == 36U * 36U && e.coeff.size() == 36U * 36U * 16U, "Incomplete Rama asset: " + path.string());
@@ -703,59 +959,45 @@ std::array<std::vector<double>, 2> read_omega_table(const fs::path& path)
     return {mu, sigma};
 }
 
-void init_spline(Spline& spline, const std::vector<double>& x, const std::vector<double>& y)
+Spline read_disulfide_spline(std::istream& in, const std::string& label, int n_breaks, const fs::path& path)
 {
-    spline.x = x;
-    spline.y = y;
-    const int n = static_cast<int>(x.size());
-    spline.y2.assign(static_cast<std::size_t>(n), 0.0);
-    if (n < 3) return;
-    std::vector<double> u(static_cast<std::size_t>(n - 1), 0.0);
-    for (int i = 1; i < n - 1; ++i) {
-        const double sig = (x[i] - x[i - 1]) / (x[i + 1] - x[i - 1]);
-        const double p = sig * spline.y2[i - 1] + 2.0;
-        spline.y2[i] = (sig - 1.0) / p;
-        const double dd = (y[i + 1] - y[i]) / (x[i + 1] - x[i]) - (y[i] - y[i - 1]) / (x[i] - x[i - 1]);
-        u[i] = (6.0 * dd / (x[i + 1] - x[i - 1]) - sig * u[i - 1]) / p;
+    require(n_breaks >= 2, "Invalid disulfide spline break count for " + label + ": " + path.string());
+    Spline spline;
+    std::string token;
+    in >> token;
+    require(token == "breaks", "Expected breaks block for disulfide spline " + label + ": " + path.string());
+    spline.breaks.resize(static_cast<std::size_t>(n_breaks));
+    for (double& x : spline.breaks) in >> x;
+    in >> token;
+    require(token == "coefficients", "Expected coefficients block for disulfide spline " + label + ": " + path.string());
+    spline.coeff.resize(static_cast<std::size_t>(n_breaks - 1));
+    for (auto& row : spline.coeff) {
+        for (double& value : row) in >> value;
     }
-    for (int k = n - 2; k >= 0; --k) {
-        spline.y2[k] = spline.y2[k] * spline.y2[k + 1] + u[k];
-    }
+    require(static_cast<bool>(in), "Could not read disulfide spline " + label + ": " + path.string());
+    return spline;
 }
 
-struct HistogramData {
-    double min_val = 0.0;
-    double max_val = 0.0;
-    double step = 0.0;
-    std::vector<double> values;
-};
-
-HistogramData read_histogram(const fs::path& path)
+std::map<std::string, Spline> load_disulfide_splines(const fs::path& path)
 {
     std::ifstream in(path);
-    if (!in) throw Error("Could not open disulfide histogram: " + path.string());
-    HistogramData h;
-    std::string line;
-    while (std::getline(in, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#') continue;
-        if (line.rfind("@minimum", 0) == 0) h.min_val = std::stod(split_words(line).at(1));
-        else if (line.rfind("@maximum", 0) == 0) h.max_val = std::stod(split_words(line).at(1));
-        else if (line.rfind("@step", 0) == 0) h.step = std::stod(split_words(line).at(1));
-        else if (line[0] != '@') h.values.push_back(std::stod(line));
+    if (!in) throw Error("Missing disulfide spline asset: " + path.string());
+    std::string token;
+    in >> token;
+    if (token != "CYCLICCHAMP_DISULFIDE_SPLINES_V1") throw Error("Invalid disulfide spline header: " + path.string());
+    std::map<std::string, Spline> splines;
+    while (in >> token) {
+        if (token == "END") break;
+        require(token == "spline", "Invalid disulfide spline token in " + path.string());
+        std::string label;
+        int n_breaks = 0;
+        in >> label >> n_breaks;
+        splines[label] = read_disulfide_spline(in, label, n_breaks, path);
     }
-    const int expected = static_cast<int>(std::llround((h.max_val - h.min_val) / h.step));
-    require(static_cast<int>(h.values.size()) == expected, "Histogram bin number is incorrect: " + path.string());
-    h.values.push_back(h.values.back());
-    return h;
-}
-
-std::vector<double> range_inclusive(double min_val, double step, double max_val)
-{
-    std::vector<double> out;
-    const int n = static_cast<int>(std::llround((max_val - min_val) / step));
-    for (int i = 0; i <= n; ++i) out.push_back(min_val + step * i);
-    return out;
+    for (const std::string& label : {"CaCbCb", "CaCbCbCa", "NCaCaC"}) {
+        require(splines.find(label) != splines.end(), "Missing disulfide spline " + label + ": " + path.string());
+    }
+    return splines;
 }
 
 double polyval(const std::array<double, 10>& c, double x)
@@ -802,18 +1044,15 @@ std::string csv_escape(const std::string& text)
 
 double Spline::eval(double xq) const
 {
-    if (x.empty()) return 0.0;
-    if (x.size() == 1) return y.front();
-    auto it = std::upper_bound(x.begin(), x.end(), xq);
-    int hi = static_cast<int>(it - x.begin());
+    if (breaks.empty() || coeff.empty()) return 0.0;
+    auto it = std::upper_bound(breaks.begin(), breaks.end(), xq);
+    int hi = static_cast<int>(it - breaks.begin());
     if (hi <= 0) hi = 1;
-    if (hi >= static_cast<int>(x.size())) hi = static_cast<int>(x.size()) - 1;
+    if (hi >= static_cast<int>(breaks.size())) hi = static_cast<int>(breaks.size()) - 1;
     const int lo = hi - 1;
-    const double h = x[hi] - x[lo];
-    if (h == 0.0) return y[lo];
-    const double a = (x[hi] - xq) / h;
-    const double b = (xq - x[lo]) / h;
-    return a * y[lo] + b * y[hi] + ((a * a * a - a) * y2[lo] + (b * b * b - b) * y2[hi]) * h * h / 6.0;
+    const double dx = xq - breaks[static_cast<std::size_t>(lo)];
+    const auto& c = coeff[static_cast<std::size_t>(lo)];
+    return ((c[0] * dx + c[1]) * dx + c[2]) * dx + c[3];
 }
 
 double wrap_angle(double angle)
@@ -869,6 +1108,9 @@ Config parse_config_json(const std::string& text)
     const json::Value root = json::parse(text);
     if (!root.is_object()) throw json::Error("config root must be an object");
     if (auto v = root.find("sequence")) config.sequence = json_string_array(*v, "sequence");
+    if (auto v = root.find("d_positions")) config.d_positions = json_int_array(*v, "d_positions");
+    if (auto v = root.find("n_methyl_positions")) config.n_methyl_positions = json_int_array(*v, "n_methyl_positions");
+    if (auto v = root.find("backbone_fallback")) config.backbone_fallback = parse_backbone_fallback_json(*v);
     if (auto v = root.find("pdb_sequence")) {
         if (v->is_null()) config.pdb_sequence.clear();
         else config.pdb_sequence = json_string_array(*v, "pdb_sequence");
@@ -926,6 +1168,7 @@ void validate_config(const Config& config)
     require(!config.outdir.empty(), "config.outdir must not be empty");
     require(config.num_trajectories >= 1, "config.num_trajectories must be positive");
     require(config.steps >= 1, "config.steps must be positive");
+    require(config.pdb_sequence.empty(), "config.pdb_sequence has been replaced by sequence plus d_positions");
     const std::string cyclization = upper(config.cyclization_type);
     require(cyclization == "AMIDE" || cyclization == "THIOETHER", "cyclization.type must be amide or thioether");
     require(config.schedule.k0 >= 0.0 && config.schedule.omega_k0 >= 0.0 &&
@@ -947,22 +1190,17 @@ fs::path resolve_asset_dir(const std::string& requested)
 Model build_model(const Config& config, const fs::path& asset_dir)
 {
     Model model;
-    model.sequence = normalize_sequence(config.sequence);
+    const ResolvedResidues resolved = resolve_residue_inputs(config);
+    model.sequence = resolved.internal_sequence;
+    model.input_sequence = resolved.input_sequence;
+    model.backbone_sequence = resolved.backbone_sequence;
+    model.pdb_sequence = resolved.pdb_sequence;
+    model.is_d = resolved.is_d;
+    model.is_nsub = resolved.is_nsub;
     model.n_res = static_cast<int>(model.sequence.size());
     require(model.n_res >= 4, "At least four residues are required");
     model.is_thioether = upper(config.cyclization_type) == "THIOETHER";
     model.disulfides_1based = config.disulfides;
-
-    if (config.pdb_sequence.empty()) {
-        for (const auto& name : model.sequence) model.pdb_sequence.push_back(pdb_resname(name));
-    } else {
-        require(config.pdb_sequence.size() == model.sequence.size(), "pdb_sequence must match sequence length");
-        for (std::string name : config.pdb_sequence) {
-            name = upper(trim(name));
-            require(name.size() == 3, "pdb_sequence entries must be exactly 3 characters");
-            model.pdb_sequence.push_back(name);
-        }
-    }
 
     if (model.is_thioether) {
         model.thioether_res = optional_or(config.thioether_res, model.n_res) - 1;
@@ -970,6 +1208,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         require(model.sequence.back() == "CYS" || model.sequence.back() == "DCYS",
                 "C-terminal thioether cyclization requires final CYS/DCYS");
         Residue nterm = residue_definition(model.sequence.front(), 1, false);
+        apply_resolved_metadata(nterm, resolved, 0);
         model.linker_cp2 = static_cast<int>(model.atoms.size());
         model.atoms.push_back({"CP2", nterm.alias, 1, "C", "CH3", -1});
         model.linker_co = static_cast<int>(model.atoms.size());
@@ -982,6 +1221,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
     model.residues.resize(static_cast<std::size_t>(model.n_res));
     for (int r = 0; r < model.n_res; ++r) {
         Residue res = residue_definition(model.sequence[r], r + 1, model.is_thioether && r == model.n_res - 1);
+        apply_resolved_metadata(res, resolved, r);
         model.residues[static_cast<std::size_t>(r)] = res;
         Idx idx;
         add_atom(model, &idx, "N", "N", res.alias, r + 1, "N", res.n_lj_kind, r);
@@ -1160,19 +1400,20 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.rama.allowed_i.resize(n); core.rama.allowed_j.resize(n);
     std::map<std::string, RamaEntry> loaded_rama;
     for (int r = 0; r < n; ++r) {
-        const bool prepro = is_prepro_trigger(model.sequence[static_cast<std::size_t>((r + 1) % n)]);
-        const std::string file = rama_cache_name(model.sequence[static_cast<std::size_t>(r)], prepro);
+        const bool prepro = model.residues[static_cast<std::size_t>((r + 1) % n)].is_prepro_trigger;
+        const std::string file = rama_cache_name(model.residues[static_cast<std::size_t>(r)].rama_template, prepro);
         auto it = loaded_rama.find(file);
         if (it == loaded_rama.end()) it = loaded_rama.emplace(file, load_rama_entry(asset_dir / "RamaMap" / file)).first;
         const RamaEntry& e = it->second;
+        const bool rama_mirror = model.residues[static_cast<std::size_t>(r)].rama_mirror;
         core.rama.offset_deg[static_cast<std::size_t>(r)] = e.offset_deg;
-        core.rama.mirror[static_cast<std::size_t>(r)] = static_cast<unsigned char>(e.mirror);
+        core.rama.mirror[static_cast<std::size_t>(r)] = static_cast<unsigned char>(rama_mirror);
         core.rama.source_file[static_cast<std::size_t>(r)] = e.source_file;
         core.rama.resname[static_cast<std::size_t>(r)] = e.resname;
         core.rama.is_prepro[static_cast<std::size_t>(r)] = static_cast<unsigned char>(e.is_prepro);
         for (int i = 0; i < 36; ++i) {
-            core.rama.phi_grid[static_cast<std::size_t>(r * 36 + i)] = e.mirror ? wrap_angle(-e.phi_grid[static_cast<std::size_t>(i)]) : e.phi_grid[static_cast<std::size_t>(i)];
-            core.rama.psi_grid[static_cast<std::size_t>(r * 36 + i)] = e.mirror ? wrap_angle(-e.psi_grid[static_cast<std::size_t>(i)]) : e.psi_grid[static_cast<std::size_t>(i)];
+            core.rama.phi_grid[static_cast<std::size_t>(r * 36 + i)] = rama_mirror ? wrap_angle(-e.phi_grid[static_cast<std::size_t>(i)]) : e.phi_grid[static_cast<std::size_t>(i)];
+            core.rama.psi_grid[static_cast<std::size_t>(r * 36 + i)] = rama_mirror ? wrap_angle(-e.psi_grid[static_cast<std::size_t>(i)]) : e.psi_grid[static_cast<std::size_t>(i)];
         }
         for (int i = 0; i < 36; ++i) {
             for (int j = 0; j < 36; ++j) {
@@ -1192,12 +1433,12 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     }
 
     core.omega.normalization = std::log(1.0 / (6.0 * std::sqrt(2.0 * kPi)));
-    core.omega.mu.assign(3U * 36U * 36U, 0.0);
-    core.omega.sigma.assign(3U * 36U * 36U, 0.0);
-    core.omega.entropy.assign(3U * 36U * 36U, 0.0);
-    core.omega.inv_2sigma2.assign(3U * 36U * 36U, 0.0);
-    const std::array<std::string, 3> omega_files{"omega_ppdep.all.txt", "omega_ppdep.gly.txt", "omega_ppdep.pro.txt"};
-    for (int t = 0; t < 3; ++t) {
+    core.omega.mu.assign(4U * 36U * 36U, 0.0);
+    core.omega.sigma.assign(4U * 36U * 36U, 0.0);
+    core.omega.entropy.assign(4U * 36U * 36U, 0.0);
+    core.omega.inv_2sigma2.assign(4U * 36U * 36U, 0.0);
+    const std::array<std::string, 4> omega_files{"omega_ppdep.all.txt", "omega_ppdep.gly.txt", "omega_ppdep.pro.txt", "omega_ppdep.valile.txt"};
+    for (int t = 0; t < 4; ++t) {
         auto tables = read_omega_table(asset_dir / "OmegaMap" / omega_files[static_cast<std::size_t>(t)]);
         for (int idx = 0; idx < 36 * 36; ++idx) {
             const std::size_t off = static_cast<std::size_t>(t * 36 * 36 + idx);
@@ -1209,11 +1450,13 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     }
     core.omega.table_code.resize(n); core.omega.mirror.resize(n);
     for (int r = 0; r < n; ++r) {
-        const std::string name = model.sequence[static_cast<std::size_t>(r)];
-        if (name == "ALA" || name == "CYS" || name == "NALA" || name == "DALA" || name == "DCYS" || name == "DNALA") core.omega.table_code[r] = 0;
-        else if (name == "GLY" || name == "SAR") core.omega.table_code[r] = 1;
-        else if (name == "PRO" || name == "DPRO") core.omega.table_code[r] = 2;
-        core.omega.mirror[r] = static_cast<unsigned char>(name == "DALA" || name == "DCYS" || name == "DNALA" || name == "DPRO");
+        const std::string table = upper(model.residues[static_cast<std::size_t>(r)].omega_table);
+        if (table == "ALL") core.omega.table_code[r] = 0;
+        else if (table == "GLY") core.omega.table_code[r] = 1;
+        else if (table == "PRO") core.omega.table_code[r] = 2;
+        else if (table == "VALILE") core.omega.table_code[r] = 3;
+        else throw Error("Unsupported omega table identity: " + table);
+        core.omega.mirror[r] = static_cast<unsigned char>(model.residues[static_cast<std::size_t>(r)].omega_mirror);
     }
 
     core.rep.threshold = 5.0 * 2.0 * std::sqrt(3.0);
@@ -1298,17 +1541,10 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         core.disulfide.cbcb_inv_2var[i] = 1.0 / (2.0 * sds[i] * sds[i]);
     }
     if (core.disulfide.n_pairs > 0) {
-        HistogramData h1 = read_histogram(asset_dir / "my_functions" / "centroid_CaCbCb_angle_score");
-        std::vector<double> x1{0.0};
-        auto r1 = range_inclusive(h1.min_val, h1.step, h1.max_val);
-        x1.insert(x1.end(), r1.begin(), r1.end());
-        std::vector<double> y1{100.0};
-        y1.insert(y1.end(), h1.values.begin(), h1.values.end());
-        init_spline(core.disulfide.CaCbCb, x1, y1);
-        HistogramData h2 = read_histogram(asset_dir / "my_functions" / "centroid_CaCbCbCa_dihedral_score");
-        init_spline(core.disulfide.CaCbCbCa, range_inclusive(h2.min_val, h2.step, h2.max_val), h2.values);
-        HistogramData h3 = read_histogram(asset_dir / "my_functions" / "centroid_backbone_dihedral_score");
-        init_spline(core.disulfide.NCaCaC, range_inclusive(h3.min_val, h3.step, h3.max_val), h3.values);
+        auto splines = load_disulfide_splines(asset_dir / "my_functions" / "disulfide_splines.table");
+        core.disulfide.CaCbCb = std::move(splines.at("CaCbCb"));
+        core.disulfide.CaCbCbCa = std::move(splines.at("CaCbCbCa"));
+        core.disulfide.NCaCaC = std::move(splines.at("NCaCaC"));
     }
     for (auto pair : model.disulfides_1based) {
         const int r1 = pair[0] - 1, r2 = pair[1] - 1;
