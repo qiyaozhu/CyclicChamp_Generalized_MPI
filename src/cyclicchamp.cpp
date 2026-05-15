@@ -2132,7 +2132,7 @@ double rama_score_state(const State& state, const Runtime& core)
 
 double omega_for_scoring(const State& state, const Runtime& core, const std::vector<Vec3>& coordinates, int r)
 {
-    if (!core.is_thioether && r == 0 && core.n_res > 0) {
+    if (!core.is_thioether && r == 0 && core.n_res > 1) {
         return amide_closing_omega_from_coordinates(coordinates, core);
     }
     return state.omega[static_cast<std::size_t>(r)];
@@ -2378,10 +2378,10 @@ double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates
         }
         return coordinates[static_cast<std::size_t>(atom_index)];
     };
-    return torsion(coord(atom_index(core.CA, last, "last CA"), "last CA"),
-                   coord(atom_index(core.C, last, "last C"), "last C"),
-                   coord(atom_index(core.N, 0, "first N"), "first N"),
-                   coord(atom_index(core.CA, 0, "first CA"), "first CA"));
+    return -torsion(coord(atom_index(core.CA, last, "last CA"), "last CA"),
+                    coord(atom_index(core.C, last, "last C"), "last C"),
+                    coord(atom_index(core.N, 0, "first N"), "first N"),
+                    coord(atom_index(core.CA, 0, "first CA"), "first CA"));
 }
 
 NativeReference build_native_reference(const Config& config, const Model& model)

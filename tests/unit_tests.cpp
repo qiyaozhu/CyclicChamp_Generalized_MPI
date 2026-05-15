@@ -121,6 +121,10 @@ void test_closing_omega_from_coordinates()
     coordinates[0] = {1.0, 1.0, 0.0}; // first CA, cis
     omega = cc::amide_closing_omega_from_coordinates(coordinates, core);
     check(std::abs(omega) < 1e-14, "closing omega cis");
+
+    coordinates[0] = {1.0, 0.0, 1.0}; // non-planar case checks the sign convention
+    omega = cc::amide_closing_omega_from_coordinates(coordinates, core);
+    check(std::abs(omega - 0.5 * cc::kPi) < 1e-14, "closing omega sign");
 }
 
 } // namespace
