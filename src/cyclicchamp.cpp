@@ -994,7 +994,7 @@ std::map<std::string, Spline> load_disulfide_splines(const fs::path& path)
         in >> label >> n_breaks;
         splines[label] = read_disulfide_spline(in, label, n_breaks, path);
     }
-    for (const std::string& label : {"CaCbCb", "CaCbCbCa", "NCaCaC"}) {
+    for (const std::string label : {"CaCbCb", "CaCbCbCa", "NCaCaC"}) {
         require(splines.find(label) != splines.end(), "Missing disulfide spline " + label + ": " + path.string());
     }
     return splines;
