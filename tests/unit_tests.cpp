@@ -3,6 +3,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -83,6 +84,66 @@ void test_public_residue_resolution(const fs::path& asset_dir)
     check(core.rama.mirror[2] != 0, "D VAL runtime Rama mirror");
 }
 
+cc::Config cyclosporine_diagnostic_config()
+{
+    return cc::parse_config_json(R"json({
+      "sequence": ["ALA", "LEU", "LEU", "VAL", "BMT", "LMA", "SAR", "LEU", "VAL", "LEU", "ALA"],
+      "d_positions": [1],
+      "n_methyl_positions": [2, 3, 4, 5, 8, 10],
+      "backbone_fallback": {"BMT": "THR", "LMA": "ALA"},
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "disulfides": [],
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1,
+      "seed": 2026,
+      "verbose": false
+    })json");
+}
+
+void test_cyclosporine_rama_metadata(const fs::path& asset_dir)
+{
+    cc::Config cfg = cyclosporine_diagnostic_config();
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    check(model.n_res == 11, "cyclosporine residue count");
+    check(model.residues[0].rama_mirror, "D ALA should mirror Rama angles");
+    check(model.residues[4].backbone_name == "THR", "BMT should use THR backbone fallback");
+    check(model.residues[4].rama_template == "NALA", "N-methyl BMT should use NALA Rama template");
+    check(model.residues[5].backbone_name == "ALA", "LMA should use ALA backbone fallback");
+    check(model.residues[5].rama_template == "ALA", "non-N-methyl LMA should use ALA Rama template");
+    for (int r = 0; r < model.n_res; ++r) {
+        const bool next_is_prepro_trigger = model.residues[static_cast<std::size_t>((r + 1) % model.n_res)].is_prepro_trigger;
+        check((core.rama.is_prepro[static_cast<std::size_t>(r)] != 0) == next_is_prepro_trigger,
+              "Rama prepro table should be selected from next residue trigger");
+    }
+}
+
+void test_rama_by_residue_sum(const fs::path& asset_dir)
+{
+    cc::Config cfg = cyclosporine_diagnostic_config();
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::State state;
+    state.phi.resize(static_cast<std::size_t>(model.n_res));
+    state.psi.resize(static_cast<std::size_t>(model.n_res));
+    for (int r = 0; r < model.n_res; ++r) {
+        const auto idx = static_cast<std::size_t>(r);
+        check(!core.rama.allowed_i[idx].empty(), "Rama allowed phi bins should not be empty");
+        check(!core.rama.allowed_j[idx].empty(), "Rama allowed psi bins should not be empty");
+        const int i = core.rama.allowed_i[idx].front();
+        const int j = core.rama.allowed_j[idx].front();
+        state.phi[idx] = core.rama.phi_grid[static_cast<std::size_t>(r * 36 + i)];
+        state.psi[idx] = core.rama.psi_grid[static_cast<std::size_t>(r * 36 + j)];
+    }
+    const std::vector<double> by_residue = cc::rama_score_by_residue(state, core);
+    const double summed = std::accumulate(by_residue.begin(), by_residue.end(), 0.0);
+    const double total = cc::rama_score_state(state, core);
+    check(by_residue.size() == static_cast<std::size_t>(model.n_res), "per-residue Rama vector length");
+    check(std::abs(summed - total) < 1e-9, "per-residue Rama should sum to total Rama");
+}
+
 void test_disulfide_spline_assets(const fs::path& asset_dir)
 {
     cc::Config cfg = cc::parse_config_json(R"json({
@@ -138,6 +199,8 @@ int main(int argc, char** argv)
         test_config_defaults();
         test_model(asset_dir);
         test_public_residue_resolution(asset_dir);
+        test_cyclosporine_rama_metadata(asset_dir);
+        test_rama_by_residue_sum(asset_dir);
         test_disulfide_spline_assets(asset_dir);
         test_closing_omega_from_coordinates();
         std::cout << "unit tests passed\n";

@@ -3,7 +3,7 @@
   "cyclization": {"type": "amide", "thioether_res": null},
   "disulfides": [],
   "weights": {"rep": 0.55, "rama": 0.45, "omega": 0.4},
-  "criteria": {"rep_factor": 4, "rama_factor": 6},
+  "criteria": {"rep_factor": 4, "rama_factor": 4},
   "num_trajectories": 100,
   "steps": 10000,
   "seed": 2026,

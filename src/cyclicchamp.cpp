@@ -2099,34 +2099,46 @@ std::array<double, 3> E_hbond(const std::vector<Vec3>& coordinates, const Runtim
     return {energy, static_cast<double>(count), static_cast<double>(oversat)};
 }
 
-double rama_score_state(const State& state, const Runtime& core)
+double rama_residue_score(const State& state, const Runtime& core, int r)
+{
+    double phi = state.phi[static_cast<std::size_t>(r)];
+    double psi = state.psi[static_cast<std::size_t>(r)];
+    if (core.rama.mirror[static_cast<std::size_t>(r)]) { phi = -phi; psi = -psi; }
+    const double phi_deg = positive_mod(rad2deg(wrap_angle(phi)), 360.0);
+    const double psi_deg = positive_mod(rad2deg(wrap_angle(psi)), 360.0);
+    const auto offset = core.rama.offset_deg[static_cast<std::size_t>(r)];
+    const int i_map = mod_int(std::llround((phi_deg - offset[0]) * core.rama.inv_step_deg), 36);
+    const int j_map = mod_int(std::llround((psi_deg - offset[1]) * core.rama.inv_step_deg), 36);
+    if (!core.rama.map[static_cast<std::size_t>((r * 36 + i_map) * 36 + j_map)]) {
+        throw Error("Proposed state outside Rama space at residue " + std::to_string(r + 1));
+    }
+    const double u = positive_mod((phi_deg - offset[0]) * core.rama.inv_step_deg, 36.0);
+    const double v = positive_mod((psi_deg - offset[1]) * core.rama.inv_step_deg, 36.0);
+    const int i = mod_int(static_cast<long long>(std::floor(u)), 36);
+    const int j = mod_int(static_cast<long long>(std::floor(v)), 36);
+    const double x = u - std::floor(u);
+    const double y = v - std::floor(v);
+    const double x2 = x * x, x3 = x2 * x, y2 = y * y, y3 = y2 * y;
+    const std::array<double, 16> basis{1.0, x, x2, x3, y, x * y, x2 * y, x3 * y,
+                                       y2, x * y2, x2 * y2, x3 * y2, y3, x * y3, x2 * y3, x3 * y3};
+    double score = 0.0;
+    for (int k = 0; k < 16; ++k) {
+        score += core.rama.coeff[static_cast<std::size_t>(((r * 36 + i) * 36 + j) * 16 + k)] * basis[static_cast<std::size_t>(k)];
+    }
+    return score;
+}
+
+std::vector<double> rama_score_by_residue_impl(const State& state, const Runtime& core)
+{
+    std::vector<double> scores(static_cast<std::size_t>(core.n_res), 0.0);
+    for (int r = 0; r < core.n_res; ++r) scores[static_cast<std::size_t>(r)] = rama_residue_score(state, core, r);
+    return scores;
+}
+
+double rama_score_state_impl(const State& state, const Runtime& core)
 {
     double score = 0.0;
-    for (int r = 0; r < core.n_res; ++r) {
-        double phi = state.phi[static_cast<std::size_t>(r)];
-        double psi = state.psi[static_cast<std::size_t>(r)];
-        if (core.rama.mirror[static_cast<std::size_t>(r)]) { phi = -phi; psi = -psi; }
-        const double phi_deg = positive_mod(rad2deg(wrap_angle(phi)), 360.0);
-        const double psi_deg = positive_mod(rad2deg(wrap_angle(psi)), 360.0);
-        const auto offset = core.rama.offset_deg[static_cast<std::size_t>(r)];
-        const int i_map = mod_int(std::llround((phi_deg - offset[0]) * core.rama.inv_step_deg), 36);
-        const int j_map = mod_int(std::llround((psi_deg - offset[1]) * core.rama.inv_step_deg), 36);
-        if (!core.rama.map[static_cast<std::size_t>((r * 36 + i_map) * 36 + j_map)]) {
-            throw Error("Proposed state outside Rama space at residue " + std::to_string(r + 1));
-        }
-        const double u = positive_mod((phi_deg - offset[0]) * core.rama.inv_step_deg, 36.0);
-        const double v = positive_mod((psi_deg - offset[1]) * core.rama.inv_step_deg, 36.0);
-        const int i = mod_int(static_cast<long long>(std::floor(u)), 36);
-        const int j = mod_int(static_cast<long long>(std::floor(v)), 36);
-        const double x = u - std::floor(u);
-        const double y = v - std::floor(v);
-        const double x2 = x * x, x3 = x2 * x, y2 = y * y, y3 = y2 * y;
-        const std::array<double, 16> basis{1.0, x, x2, x3, y, x * y, x2 * y, x3 * y,
-                                           y2, x * y2, x2 * y2, x3 * y2, y3, x * y3, x2 * y3, x3 * y3};
-        for (int k = 0; k < 16; ++k) {
-            score += core.rama.coeff[static_cast<std::size_t>(((r * 36 + i) * 36 + j) * 16 + k)] * basis[static_cast<std::size_t>(k)];
-        }
-    }
+    for (int r = 0; r < core.n_res; ++r) score += rama_residue_score(state, core, r);
     return score;
 }
 
@@ -2279,7 +2291,7 @@ Scores score_backbone(const std::vector<Vec3>& coordinates, const State& state, 
         scores.hbond_count = hb[1];
         scores.oversat = hb[2];
     }
-    if (core.compute_rama) scores.rama = rama_score_state(state, core);
+    if (core.compute_rama) scores.rama = rama_score_state_impl(state, core);
     if (core.compute_omega) scores.omega = omega_score_state(state, core, coordinates);
     if (core.compute_thioether) scores.thioether = thioether_dihedral_score(coordinates, core);
     if (core.compute_disulfide) {
@@ -2384,6 +2396,16 @@ double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates
                     coord(atom_index(core.CA, 0, "first CA"), "first CA"));
 }
 
+std::vector<double> rama_score_by_residue(const State& state, const Runtime& core)
+{
+    return rama_score_by_residue_impl(state, core);
+}
+
+double rama_score_state(const State& state, const Runtime& core)
+{
+    return rama_score_state_impl(state, core);
+}
+
 NativeReference build_native_reference(const Config& config, const Model& model)
 {
     NativeReference native;
@@ -2468,6 +2490,9 @@ TrajectoryResult run_trajectory(int trajectory_id,
                     best.scores = scores;
                     best.state = state;
                     best.coordinates = coordinates;
+                    best.rama_by_residue = core.compute_rama
+                        ? rama_score_by_residue_impl(state, core)
+                        : std::vector<double>(static_cast<std::size_t>(core.n_res), 0.0);
                 }
             }
         }
@@ -2485,6 +2510,7 @@ TrajectoryResult run_trajectory(int trajectory_id,
     if (best.has_candidate) {
         result.has_candidate = true;
         result.scores = best.scores;
+        result.rama_by_residue = best.rama_by_residue;
         result.native_rmsd = candidate_native_rmsd(best.coordinates, native_ref);
         if (config.write_pdb) {
             char name[64];
@@ -2536,6 +2562,33 @@ std::string result_to_csv_row(const TrajectoryResult& r)
         << r.scores.hbond << ',' << r.scores.oversat << ',' << r.scores.rama << ',' << r.scores.omega << ','
         << r.scores.thioether << ',' << r.scores.disulfide_ramp << ',' << r.scores.disulfide << ','
         << r.accept_count << ',' << r.accept_rate << ',' << r.native_rmsd << ',' << r.sa_seconds << ',' << r.pdb_seconds << '\n';
+    return out.str();
+}
+
+std::string rama_by_residue_csv_header()
+{
+    return "trajectory_id,rank,filename,residue_index,residue_name,rama_template,rama_is_prepro,"
+           "rama_source_file,cyclicchamp_rama\n";
+}
+
+std::string rama_by_residue_to_csv_rows(const TrajectoryResult& r, const Model& model, const Runtime& core)
+{
+    if (!r.has_candidate) return "";
+    if (static_cast<int>(r.rama_by_residue.size()) != model.n_res) {
+        throw Error("Per-residue Rama output does not match model residue count for trajectory " +
+                    std::to_string(r.trajectory_id));
+    }
+    std::ostringstream out;
+    out << std::setprecision(17);
+    for (int i = 0; i < model.n_res; ++i) {
+        const auto idx = static_cast<std::size_t>(i);
+        out << r.trajectory_id << ',' << r.rank << ',' << csv_escape(r.filename) << ','
+            << (i + 1) << ',' << csv_escape(model.residues[idx].input_name) << ','
+            << csv_escape(model.residues[idx].rama_template) << ','
+            << (core.rama.is_prepro[idx] ? 1 : 0) << ','
+            << csv_escape(core.rama.source_file[idx]) << ','
+            << r.rama_by_residue[idx] << '\n';
+    }
     return out.str();
 }
 
