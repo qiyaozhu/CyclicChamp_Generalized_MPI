@@ -27,16 +27,16 @@ struct Weights {
     double cyc = 10.0;
     double rep = 0.55;
     std::optional<double> hbond;
-    double rama = 0.45;
+    double rama = 0.2;
     double omega = 0.4;
     double thioether_dihedral = 1.0;
-    double disulfide = 9.0;
+    double disulfide = 12.0;
 };
 
 struct ScheduleConfig {
     std::optional<double> t0;
     double c = 60.0;
-    double k0 = 0.5;
+    double k0 = 0.4;
     double b = 20.0;
     std::optional<double> phi_psi_k0;
     double omega_k0 = 0.05;

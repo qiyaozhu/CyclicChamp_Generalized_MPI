@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
@@ -13,6 +14,21 @@ namespace {
 void check(bool condition, const char* message)
 {
     if (!condition) throw std::runtime_error(message);
+}
+
+double read_rama_cutoff(const fs::path& path)
+{
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("could not open Rama table " + path.string());
+    std::string token;
+    while (in >> token) {
+        if (token == "allowed_energy_cutoff") {
+            double value = 0.0;
+            in >> value;
+            return value;
+        }
+    }
+    throw std::runtime_error("missing allowed_energy_cutoff in " + path.string());
 }
 
 void test_wrap_angle()
@@ -36,6 +52,9 @@ void test_config_defaults()
     cc::Config cfg = cc::parse_config_json("{}");
     check(cfg.sequence.size() == 7, "default sequence length");
     check(cfg.num_trajectories == 10, "default trajectories");
+    check(std::abs(cfg.weights.rama - 0.2) < 1e-14, "default Rama weight");
+    check(std::abs(cfg.weights.disulfide - 12.0) < 1e-14, "default disulfide weight");
+    check(std::abs(cfg.schedule.k0 - 0.4) < 1e-14, "default phi/psi proposal radius");
     check(cfg.criteria.disulfide.has_value(), "criteria disulfide default");
 }
 
@@ -113,10 +132,42 @@ void test_cyclosporine_rama_metadata(const fs::path& asset_dir)
     check(model.residues[4].rama_template == "NALA", "N-methyl BMT should use NALA Rama template");
     check(model.residues[5].backbone_name == "ALA", "LMA should use ALA backbone fallback");
     check(model.residues[5].rama_template == "ALA", "non-N-methyl LMA should use ALA Rama template");
+    const std::vector<std::string> expected_templates{
+        "ALA", "NALA", "NALA", "NALA", "NALA", "ALA", "SAR", "NALA", "VAL", "NALA", "ALA"};
+    const std::vector<int> expected_prepro{1, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0};
+    const std::vector<std::string> expected_sources{
+        "prepro.ramaProb",
+        "NMe_ALA_prepro_MP2_RosettaQM.rama",
+        "NMe_ALA_prepro_MP2_RosettaQM.rama",
+        "NMe_ALA_prepro_MP2_RosettaQM.rama",
+        "NMe_ALA_MP2_RosettaQM.rama",
+        "prepro.ramaProb",
+        "sarcosine_ramatable_prepro_MM.txt",
+        "NMe_ALA_MP2_RosettaQM.rama",
+        "prepro.ramaProb",
+        "NMe_ALA_MP2_RosettaQM.rama",
+        "all.ramaProb"};
+    const std::vector<std::string> expected_resnames{
+        "ALA", "NMe_ALA", "NMe_ALA", "NMe_ALA", "NMe_ALA", "ALA",
+        "GENERIC_NMETHYLGLYCINE_AA", "NMe_ALA", "VAL", "NMe_ALA", "ALA"};
     for (int r = 0; r < model.n_res; ++r) {
         const bool next_is_prepro_trigger = model.residues[static_cast<std::size_t>((r + 1) % model.n_res)].is_prepro_trigger;
+        const auto idx = static_cast<std::size_t>(r);
+        check(model.residues[idx].rama_template == expected_templates[idx],
+              "cyclosporine Rama template should match MATLAB residue model");
         check((core.rama.is_prepro[static_cast<std::size_t>(r)] != 0) == next_is_prepro_trigger,
               "Rama prepro table should be selected from next residue trigger");
+        check(static_cast<int>(core.rama.is_prepro[idx]) == expected_prepro[idx],
+              "cyclosporine Rama prepro flags should match MATLAB residue model");
+        check(core.rama.source_file[idx] == expected_sources[idx],
+              "cyclosporine Rama source files should match MATLAB/Rosetta tables");
+        check(core.rama.resname[idx] == expected_resnames[idx],
+              "cyclosporine Rama source residue names should match MATLAB/Rosetta tables");
+        const std::string table = "rama_prepro_" + model.residues[idx].rama_template +
+                                  (core.rama.is_prepro[idx] ? "_prepro.table" : "_normal.table");
+        const double expected_cutoff = model.residues[idx].rama_template == "NALA" ? 8.0 : 12.0;
+        check(std::abs(read_rama_cutoff(asset_dir / "RamaMap" / table) - expected_cutoff) < 1e-14,
+              "cyclosporine Rama allowed cutoffs should match MATLAB tables");
     }
 }
 

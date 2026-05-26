@@ -11,6 +11,22 @@ import scipy.io
 from scipy.interpolate import CubicSpline
 
 
+def mat_scalar(value):
+    if hasattr(value, "item"):
+        value = value.item()
+    if isinstance(value, bytes):
+        return value.decode()
+    return value
+
+
+def mat_string(value) -> str:
+    return str(mat_scalar(value))
+
+
+def mat_bool(value) -> bool:
+    return bool(mat_scalar(value))
+
+
 def write_numbers(handle, values, per_line=8):
     values = list(values)
     for i in range(0, len(values), per_line):
@@ -22,14 +38,30 @@ def export_rama(src: Path, dst: Path) -> None:
     rama_src = src / "RamaMap"
     rama_dst = dst / "RamaMap"
     rama_dst.mkdir(parents=True, exist_ok=True)
+    required = {
+        "template_name", "resname", "source_file", "is_prepro", "mirror",
+        "allowed_energy_cutoff", "n_bins", "step", "offset_deg", "phi_grid",
+        "psi_grid", "Map", "A",
+    }
     for mat_path in sorted(rama_src.glob("rama_prepro_*.mat")):
         data = scipy.io.loadmat(mat_path, squeeze_me=True, chars_as_strings=True)
+        missing = sorted(name for name in required if name not in data)
+        if missing:
+            raise ValueError(f"Rama cache {mat_path.name} is missing required metadata: {', '.join(missing)}")
         out_path = rama_dst / (mat_path.stem + ".table")
         parts = mat_path.stem.removeprefix("rama_prepro_").split("_")
-        template = "_".join(parts[:-1])
-        situation = parts[-1]
-        is_prepro = situation == "prepro"
-        resname, source_file = rama_metadata(template, is_prepro)
+        expected_template = "_".join(parts[:-1])
+        expected_situation = parts[-1]
+        template = mat_string(data["template_name"])
+        is_prepro = mat_bool(data["is_prepro"])
+        situation = "prepro" if is_prepro else "normal"
+        if template != expected_template or situation != expected_situation:
+            raise ValueError(
+                f"Rama cache metadata does not match filename {mat_path.name}: "
+                f"template={template}, situation={situation}"
+            )
+        resname = mat_string(data["resname"])
+        source_file = mat_string(data["source_file"])
         with out_path.open("w") as handle:
             handle.write("CYCLICCHAMP_RAMA_V1\n")
             handle.write(f"template {template}\n")
@@ -37,9 +69,8 @@ def export_rama(src: Path, dst: Path) -> None:
             handle.write(f"resname {resname}\n")
             handle.write(f"source_file {source_file}\n")
             handle.write(f"is_prepro {1 if is_prepro else 0}\n")
-            handle.write(f"mirror {1 if bool(data['mirror']) else 0}\n")
+            handle.write(f"mirror {1 if mat_bool(data['mirror']) else 0}\n")
             handle.write(f"allowed_energy_cutoff {float(data['allowed_energy_cutoff']):.17g}\n")
-            handle.write(f"cache_version {int(data['cache_version'])}\n")
             handle.write(f"n_bins {int(data['n_bins'])}\n")
             handle.write(f"step {float(data['step']):.17g}\n")
             offset = data["offset_deg"].reshape(-1)
@@ -53,34 +84,6 @@ def export_rama(src: Path, dst: Path) -> None:
             handle.write("A\n")
             write_numbers(handle, data["A"].reshape(-1, order="C"), per_line=8)
             handle.write("END\n")
-
-
-def rama_metadata(template: str, is_prepro: bool) -> tuple[str, str]:
-    canonical = {
-        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
-        "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
-    }
-    if template in canonical:
-        return template, "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template == "DALA":
-        return "ALA", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template == "DCYS":
-        return "CYS", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template == "DPRO":
-        return "PRO", "prepro.ramaProb" if is_prepro else "all.ramaProb"
-    if template in {"NALA", "DNALA"}:
-        return (
-            "GENERIC_L_ALPHA_NMETHYL_AA",
-            "Generic_L_Alpha_Nmethyl_AA_prepro_ramatable_QM.txt"
-            if is_prepro
-            else "Generic_L_Alpha_Nmethyl_AA_ramatable_QM.txt",
-        )
-    if template == "SAR":
-        return (
-            "GENERIC_NMETHYLGLYCINE_AA",
-            "sarcosine_ramatable_prepro_MM.txt" if is_prepro else "sarcosine_ramatable_MM.txt",
-        )
-    raise ValueError(f"unsupported Rama template {template}")
 
 
 def read_histogram(path: Path) -> tuple[float, float, float, list[float]]:

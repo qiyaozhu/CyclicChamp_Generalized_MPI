@@ -16,22 +16,39 @@ res_dst = fullfile(dest_root, "Residue_types");
 mkdir(rama_dst); mkdir(mf_dst); mkdir(omega_dst); mkdir(res_dst);
 
 files = dir(fullfile(rama_src, "rama_prepro_*.mat"));
+required_rama_fields = {'template_name', 'resname', 'source_file', 'is_prepro', ...
+    'mirror', 'allowed_energy_cutoff', 'n_bins', 'step', 'offset_deg', ...
+    'phi_grid', 'psi_grid', 'Map', 'A'};
 for i = 1:numel(files)
     data = load(fullfile(files(i).folder, files(i).name));
+    missing = required_rama_fields(~isfield(data, required_rama_fields));
+    if ~isempty(missing)
+        error("Rama cache %s is missing required metadata: %s", ...
+            files(i).name, strjoin(string(missing), ", "));
+    end
     [~, stem] = fileparts(files(i).name);
+    [expected_template, expected_situation] = parse_rama_cache_stem(stem);
+    template = string(data.template_name);
+    is_prepro = logical(data.is_prepro);
+    if is_prepro, situation = "prepro"; else, situation = "normal"; end
+    if template ~= expected_template || situation ~= expected_situation
+        error("Rama cache metadata does not match filename %s: template=%s, situation=%s", ...
+            files(i).name, template, situation);
+    end
+    resname = string(data.resname);
+    source_file = string(data.source_file);
+    mirror = logical(data.mirror);
     out = fullfile(rama_dst, stem + ".table");
     fid = fopen(out, "w");
     cleanup = onCleanup(@() fclose(fid));
     fprintf(fid, "CYCLICCHAMP_RAMA_V1\n");
-    fprintf(fid, "template %s\n", string(data.template_name));
-    if data.is_prepro, situation = "prepro"; else, situation = "normal"; end
+    fprintf(fid, "template %s\n", template);
     fprintf(fid, "situation %s\n", situation);
-    fprintf(fid, "resname %s\n", string(data.resname));
-    fprintf(fid, "source_file %s\n", string(data.source_file));
-    fprintf(fid, "is_prepro %d\n", logical(data.is_prepro));
-    fprintf(fid, "mirror %d\n", logical(data.mirror));
+    fprintf(fid, "resname %s\n", resname);
+    fprintf(fid, "source_file %s\n", source_file);
+    fprintf(fid, "is_prepro %d\n", is_prepro);
+    fprintf(fid, "mirror %d\n", mirror);
     fprintf(fid, "allowed_energy_cutoff %.17g\n", data.allowed_energy_cutoff);
-    fprintf(fid, "cache_version %d\n", data.cache_version);
     fprintf(fid, "n_bins %d\n", data.n_bins);
     fprintf(fid, "step %.17g\n", data.step);
     fprintf(fid, "offset_deg %.17g %.17g\n", data.offset_deg(1), data.offset_deg(2));
@@ -78,6 +95,12 @@ for i = 1:numel(values)
 end
 end
 
+function [template, situation] = parse_rama_cache_stem(stem)
+name = erase(string(stem), "rama_prepro_");
+parts = split(name, "_");
+situation = parts(end);
+template = strjoin(parts(1:end-1), "_");
+end
 
 function write_disulfide_splines(source_root, mf_dst)
 fid = fopen(fullfile(mf_dst, "disulfide_splines.table"), "w");

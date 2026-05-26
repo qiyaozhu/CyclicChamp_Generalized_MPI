@@ -828,7 +828,6 @@ struct RamaEntry {
     bool is_prepro = false;
     bool mirror = false;
     double allowed_energy_cutoff = 12.0;
-    int cache_version = 2;
     int n_bins = 36;
     double step = deg2rad(10.0);
     std::array<double, 2> offset_deg{0.0, 0.0};
@@ -852,25 +851,40 @@ RamaEntry load_rama_entry(const fs::path& path)
     in >> token;
     if (token != "CYCLICCHAMP_RAMA_V1") throw Error("Invalid Rama asset header: " + path.string());
     RamaEntry e;
+    bool seen_template = false;
+    bool seen_situation = false;
+    bool seen_resname = false;
+    bool seen_source_file = false;
+    bool seen_is_prepro = false;
+    bool seen_mirror = false;
+    bool seen_allowed_energy_cutoff = false;
+    bool seen_n_bins = false;
+    bool seen_step = false;
+    bool seen_offset_deg = false;
+    bool seen_phi_grid = false;
+    bool seen_psi_grid = false;
+    bool seen_map = false;
+    bool seen_coeff = false;
     while (in >> token) {
         if (token == "END") break;
-        if (token == "template") in >> e.template_name;
-        else if (token == "situation") in >> e.situation;
-        else if (token == "resname") in >> e.resname;
-        else if (token == "source_file") in >> e.source_file;
-        else if (token == "is_prepro") { int v; in >> v; e.is_prepro = v != 0; }
-        else if (token == "mirror") { int v; in >> v; e.mirror = v != 0; }
-        else if (token == "allowed_energy_cutoff") in >> e.allowed_energy_cutoff;
-        else if (token == "cache_version") in >> e.cache_version;
-        else if (token == "n_bins") in >> e.n_bins;
-        else if (token == "step") in >> e.step;
-        else if (token == "offset_deg") in >> e.offset_deg[0] >> e.offset_deg[1];
+        if (token == "template") { in >> e.template_name; seen_template = true; }
+        else if (token == "situation") { in >> e.situation; seen_situation = true; }
+        else if (token == "resname") { in >> e.resname; seen_resname = true; }
+        else if (token == "source_file") { in >> e.source_file; seen_source_file = true; }
+        else if (token == "is_prepro") { int v; in >> v; e.is_prepro = v != 0; seen_is_prepro = true; }
+        else if (token == "mirror") { int v; in >> v; e.mirror = v != 0; seen_mirror = true; }
+        else if (token == "allowed_energy_cutoff") { in >> e.allowed_energy_cutoff; seen_allowed_energy_cutoff = true; }
+        else if (token == "n_bins") { in >> e.n_bins; seen_n_bins = true; }
+        else if (token == "step") { in >> e.step; seen_step = true; }
+        else if (token == "offset_deg") { in >> e.offset_deg[0] >> e.offset_deg[1]; seen_offset_deg = true; }
         else if (token == "phi_grid") {
             e.phi_grid.resize(static_cast<std::size_t>(e.n_bins));
             for (double& x : e.phi_grid) in >> x;
+            seen_phi_grid = true;
         } else if (token == "psi_grid") {
             e.psi_grid.resize(static_cast<std::size_t>(e.n_bins));
             for (double& x : e.psi_grid) in >> x;
+            seen_psi_grid = true;
         } else if (token == "Map") {
             e.map.resize(static_cast<std::size_t>(e.n_bins * e.n_bins));
             int v = 0;
@@ -878,18 +892,81 @@ RamaEntry load_rama_entry(const fs::path& path)
                 in >> v;
                 x = static_cast<unsigned char>(v != 0);
             }
+            seen_map = true;
         } else if (token == "A") {
             e.coeff.resize(static_cast<std::size_t>(e.n_bins * e.n_bins * 16));
             for (double& x : e.coeff) in >> x;
+            seen_coeff = true;
         } else {
             throw Error("Unexpected token in Rama asset " + path.string() + ": " + token);
         }
     }
-    require(e.cache_version == 2, "Unsupported Rama cache version in " + path.string());
+    require(seen_template && seen_situation && seen_resname && seen_source_file &&
+                seen_is_prepro && seen_mirror && seen_allowed_energy_cutoff &&
+                seen_n_bins && seen_step && seen_offset_deg && seen_phi_grid &&
+                seen_psi_grid && seen_map && seen_coeff,
+            "Incomplete Rama asset metadata: " + path.string());
+    require(static_cast<bool>(in), "Could not read complete Rama asset: " + path.string());
     require(e.n_bins == 36, "Unsupported Rama bin count in " + path.string());
     require(std::abs(e.step - deg2rad(10.0)) < 1e-12, "Unsupported Rama step in " + path.string());
-    require(e.map.size() == 36U * 36U && e.coeff.size() == 36U * 36U * 16U, "Incomplete Rama asset: " + path.string());
+    require(e.phi_grid.size() == 36U && e.psi_grid.size() == 36U &&
+                e.map.size() == 36U * 36U && e.coeff.size() == 36U * 36U * 16U,
+            "Incomplete Rama asset arrays: " + path.string());
     return e;
+}
+
+std::string expected_rama_source_file(const std::string& template_name, bool use_prepro)
+{
+    const std::string t = upper(template_name);
+    if (t == "NALA" || t == "DNALA") {
+        return use_prepro ? "NMe_ALA_prepro_MP2_RosettaQM.rama" : "NMe_ALA_MP2_RosettaQM.rama";
+    }
+    if (t == "SAR") return use_prepro ? "sarcosine_ramatable_prepro_MM.txt" : "sarcosine_ramatable_MM.txt";
+    return use_prepro ? "prepro.ramaProb" : "all.ramaProb";
+}
+
+std::string expected_rama_resname(const std::string& template_name)
+{
+    const std::string t = upper(template_name);
+    if (t == "NALA" || t == "DNALA") return "NMe_ALA";
+    if (t == "SAR") return "GENERIC_NMETHYLGLYCINE_AA";
+    if (t == "DALA") return "ALA";
+    if (t == "DCYS") return "CYS";
+    if (t == "DPRO") return "PRO";
+    return t;
+}
+
+double expected_rama_allowed_energy_cutoff(const std::string& template_name)
+{
+    const std::string t = upper(template_name);
+    return (t == "NALA" || t == "DNALA") ? 8.0 : 12.0;
+}
+
+void validate_rama_entry_for_residue(const RamaEntry& e,
+                                     const std::string& asset_name,
+                                     const Residue& residue,
+                                     bool use_prepro)
+{
+    const std::string expected_template = upper(residue.rama_template);
+    const std::string expected_situation = use_prepro ? "prepro" : "normal";
+    require(upper(e.template_name) == expected_template,
+            "Rama asset template mismatch for " + asset_name + ": expected " +
+                expected_template + ", got " + e.template_name);
+    require(e.situation == expected_situation,
+            "Rama asset situation mismatch for " + asset_name + ": expected " +
+                expected_situation + ", got " + e.situation);
+    require(e.is_prepro == use_prepro,
+            "Rama asset prepro flag mismatch for " + asset_name);
+    require(std::abs(e.allowed_energy_cutoff - expected_rama_allowed_energy_cutoff(expected_template)) < 1e-12,
+            "Unsupported Rama allowed-energy cutoff in " + asset_name + ": expected " +
+                std::to_string(expected_rama_allowed_energy_cutoff(expected_template)) + ", got " +
+                std::to_string(e.allowed_energy_cutoff));
+    require(e.source_file == expected_rama_source_file(expected_template, use_prepro),
+            "Rama asset source file mismatch for " + asset_name + ": expected " +
+                expected_rama_source_file(expected_template, use_prepro) + ", got " + e.source_file);
+    require(e.resname == expected_rama_resname(expected_template),
+            "Rama asset residue name mismatch for " + asset_name + ": expected " +
+                expected_rama_resname(expected_template) + ", got " + e.resname);
 }
 
 std::vector<double> read_numeric_payload(const fs::path& path, const std::string& expected_header,
@@ -1405,6 +1482,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         auto it = loaded_rama.find(file);
         if (it == loaded_rama.end()) it = loaded_rama.emplace(file, load_rama_entry(asset_dir / "RamaMap" / file)).first;
         const RamaEntry& e = it->second;
+        validate_rama_entry_for_residue(e, file, model.residues[static_cast<std::size_t>(r)], prepro);
         const bool rama_mirror = model.residues[static_cast<std::size_t>(r)].rama_mirror;
         core.rama.offset_deg[static_cast<std::size_t>(r)] = e.offset_deg;
         core.rama.mirror[static_cast<std::size_t>(r)] = static_cast<unsigned char>(rama_mirror);
