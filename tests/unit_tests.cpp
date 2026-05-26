@@ -165,7 +165,8 @@ void test_cyclosporine_rama_metadata(const fs::path& asset_dir)
               "cyclosporine Rama source residue names should match MATLAB/Rosetta tables");
         const std::string table = "rama_prepro_" + model.residues[idx].rama_template +
                                   (core.rama.is_prepro[idx] ? "_prepro.table" : "_normal.table");
-        const double expected_cutoff = model.residues[idx].rama_template == "NALA" ? 8.0 : 12.0;
+        const std::string rama_template = model.residues[idx].rama_template;
+        const double expected_cutoff = (rama_template == "NALA" || rama_template == "DNALA") ? 4.0 : 8.0;
         check(std::abs(read_rama_cutoff(asset_dir / "RamaMap" / table) - expected_cutoff) < 1e-14,
               "cyclosporine Rama allowed cutoffs should match MATLAB tables");
     }

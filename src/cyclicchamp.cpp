@@ -939,7 +939,7 @@ std::string expected_rama_resname(const std::string& template_name)
 double expected_rama_allowed_energy_cutoff(const std::string& template_name)
 {
     const std::string t = upper(template_name);
-    return (t == "NALA" || t == "DNALA") ? 8.0 : 12.0;
+    return (t == "NALA" || t == "DNALA") ? 4.0 : 8.0;
 }
 
 void validate_rama_entry_for_residue(const RamaEntry& e,
