@@ -8,5 +8,6 @@
   "steps": 10000,
   "seed": 2026,
   "write_pdb": true,
-  "verbose": true
+  "verbose": false,
+  "outdir": "configs/run_thioether_output"
 }
