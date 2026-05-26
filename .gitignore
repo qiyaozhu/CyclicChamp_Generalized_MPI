@@ -1,7 +1,11 @@
 build/
-run_output/
+run_*output/
 test_run*/
 .DS_Store
 __pycache__/
 *.pyc
 analyze*.py
+*.sh
+*.sbatch
+*.xml
+*.py
