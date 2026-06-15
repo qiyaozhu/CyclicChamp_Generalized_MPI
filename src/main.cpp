@@ -1,3 +1,4 @@
+// MPI executable entry point: distribute trajectories, gather results, write outputs.
 #include "cyclicchamp.hpp"
 
 #include <mpi.h>
@@ -104,6 +105,8 @@ int main(int argc, char** argv)
             return 0;
         }
 
+        // Rank 0 reads the config file once; all ranks then parse identical
+        // canonical text before applying the same CLI overrides.
         std::string config_text = read_config_on_rank0(cli.config_path, rank);
         broadcast_string(config_text, 0);
 
@@ -148,7 +151,9 @@ int main(int argc, char** argv)
         std::ostringstream local_rows;
         for (int trajectory_id = rank + 1; trajectory_id <= config.num_trajectories; trajectory_id += size) {
             cc::TrajectoryResult result = cc::run_trajectory(trajectory_id, rank, config, model, core, native_ref);
-            local_rows << cc::result_to_csv_row(result);
+            // results.csv is intentionally success-only; verbose mode still
+            // reports failed trajectories on stderr for diagnostics.
+            if (result.has_candidate) local_rows << cc::result_to_csv_row(result);
             if (config.verbose) {
                 std::cerr << "rank=" << rank << " trajectory=" << trajectory_id
                           << " accept=" << result.accept_count

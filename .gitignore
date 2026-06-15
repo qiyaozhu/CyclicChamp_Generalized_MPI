@@ -9,3 +9,4 @@ analyze*.py
 *.sbatch
 *.xml
 *.py
+!tools/build_rama_tables.py

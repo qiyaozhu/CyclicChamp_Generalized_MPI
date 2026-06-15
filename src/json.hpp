@@ -1,3 +1,4 @@
+// Small JSON value model and parser API used by CyclicChamp config loading.
 #pragma once
 
 #include <map>

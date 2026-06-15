@@ -8,8 +8,23 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(MPI REQUIRED COMPONENTS CXX)
 
 add_library(cyclicchamp_core
+    src/config.cpp
     src/cyclicchamp.cpp
+    src/io.cpp
     src/json.cpp
+    src/kernel_functions/coordinates.cpp
+    src/kernel_functions/disulfide.cpp
+    src/kernel_functions/hbond.cpp
+    src/kernel_functions/omega.cpp
+    src/kernel_functions/proposal.cpp
+    src/kernel_functions/rama.cpp
+    src/kernel_functions/repulsion.cpp
+    src/kernel_functions/thioether.cpp
+    src/model.cpp
+    src/runtime.cpp
+    src/sampler.cpp
+    src/scoring.cpp
+    src/utility.cpp
 )
 target_include_directories(cyclicchamp_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(cyclicchamp_core PUBLIC cxx_std_20)

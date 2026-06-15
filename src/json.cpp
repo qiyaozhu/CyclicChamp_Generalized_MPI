@@ -1,3 +1,4 @@
+// Minimal JSON parser used for portable config handling without external libs.
 #include "json.hpp"
 
 #include <cctype>

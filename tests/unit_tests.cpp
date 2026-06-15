@@ -257,7 +257,7 @@ void test_config_defaults()
     check(cfg.num_trajectories == 10, "default trajectories");
     check(std::abs(cfg.weights.rama - 0.2) < 1e-14, "default Rama weight");
     check(std::abs(cfg.weights.disulfide - 12.0) < 1e-14, "default disulfide weight");
-    check(std::abs(cfg.schedule.k0 - 0.4) < 1e-14, "default phi/psi proposal radius");
+    check(std::abs(cfg.schedule.phi_psi_k0 - 0.4) < 1e-14, "default phi/psi proposal radius");
     check(std::abs(cfg.rama_cutoff - 12.0) < 1e-14, "default Rama cutoff");
     check(std::abs(cfg.rama_cutoff_methyl - 4.0) < 1e-14, "default N-methyl Rama cutoff");
     check(cfg.criteria.disulfide.has_value(), "criteria disulfide default");
@@ -317,8 +317,8 @@ void test_public_residue_resolution(const fs::path& asset_dir)
     check(model.sequence[0] == "DNALA", "D N-methyl fallback internal template");
     check(model.sequence[1] == "NALA", "N-methyl fallback internal template");
     check(model.sequence[2] == "DALA", "D alpha fallback internal template");
-    check(model.pdb_sequence[0] == "BMT", "noncanonical D PDB name is preserved");
-    check(model.pdb_sequence[2] == "DVA", "canonical D PDB name uses Rosetta code");
+    check(model.output_sequence[0] == "BMT", "noncanonical D PDB name is preserved");
+    check(model.output_sequence[2] == "DVA", "canonical D PDB name uses Rosetta code");
     check(model.residues[2].rama_template == "VAL", "VAL Rama identity");
     check(model.residues[2].rama_mirror, "D VAL Rama mirroring");
     check(model.residues[2].omega_table == "valile", "VAL omega table");
