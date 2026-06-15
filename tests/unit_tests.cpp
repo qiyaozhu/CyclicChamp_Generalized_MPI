@@ -1,11 +1,13 @@
 #include "cyclicchamp.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 
 namespace fs = std::filesystem;
 
@@ -29,6 +31,207 @@ double read_rama_cutoff(const fs::path& path)
         }
     }
     throw std::runtime_error("missing allowed_energy_cutoff in " + path.string());
+}
+
+cc::Vec3 add(const cc::Vec3& a, const cc::Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+cc::Vec3 sub(const cc::Vec3& a, const cc::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+cc::Vec3 mul(const cc::Vec3& a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+
+double dot(const cc::Vec3& a, const cc::Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+cc::Vec3 cross(const cc::Vec3& a, const cc::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+double norm(const cc::Vec3& a)
+{
+    return std::sqrt(dot(a, a));
+}
+
+cc::Vec3 normalized(const cc::Vec3& a)
+{
+    const double n = norm(a);
+    if (n == 0.0) return {};
+    return mul(a, 1.0 / n);
+}
+
+double distance(const cc::Vec3& a, const cc::Vec3& b)
+{
+    return norm(sub(a, b));
+}
+
+double angle3(const cc::Vec3& a, const cc::Vec3& b, const cc::Vec3& c)
+{
+    const cc::Vec3 u = normalized(sub(a, b));
+    const cc::Vec3 v = normalized(sub(c, b));
+    const double x = std::max(-1.0, std::min(1.0, dot(u, v)));
+    return std::acos(x);
+}
+
+double torsion4(const cc::Vec3& p1, const cc::Vec3& p2, const cc::Vec3& p3, const cc::Vec3& p4)
+{
+    const cc::Vec3 b1 = sub(p2, p1);
+    const cc::Vec3 b2 = sub(p3, p2);
+    const cc::Vec3 b3 = sub(p4, p3);
+    const cc::Vec3 n1 = normalized(cross(b1, b2));
+    const cc::Vec3 n2 = normalized(cross(b2, b3));
+    const cc::Vec3 m = cross(n1, normalized(b2));
+    return std::atan2(dot(m, n2), dot(n1, n2));
+}
+
+double deg2rad_test(double degrees)
+{
+    return degrees * cc::kPi / 180.0;
+}
+
+double soft_square_test(double x)
+{
+    return x <= 1.0 ? x : x * x;
+}
+
+double mat_at_test(const cc::Mat3& a, int r, int c)
+{
+    return a.m[static_cast<std::size_t>(r * 3 + c)];
+}
+
+double& mat_at_test(cc::Mat3& a, int r, int c)
+{
+    return a.m[static_cast<std::size_t>(r * 3 + c)];
+}
+
+cc::Mat3 identity_test()
+{
+    cc::Mat3 m;
+    m.m = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    return m;
+}
+
+cc::Mat3 mat_mul_test(const cc::Mat3& a, const cc::Mat3& b)
+{
+    cc::Mat3 out;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            double v = 0.0;
+            for (int k = 0; k < 3; ++k) v += mat_at_test(a, r, k) * mat_at_test(b, k, c);
+            mat_at_test(out, r, c) = v;
+        }
+    }
+    return out;
+}
+
+cc::Mat3 R_test(double angle)
+{
+    cc::Mat3 r;
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    r.m = {1, 0, 0, 0, c, -s, 0, s, c};
+    return r;
+}
+
+cc::Vec3 mat_col_test(const cc::Mat3& a, int c)
+{
+    return {mat_at_test(a, 0, c), mat_at_test(a, 1, c), mat_at_test(a, 2, c)};
+}
+
+cc::Vec3 mat_transpose_vec_test(const cc::Mat3& a, const cc::Vec3& v)
+{
+    return {dot(mat_col_test(a, 0), v), dot(mat_col_test(a, 1), v), dot(mat_col_test(a, 2), v)};
+}
+
+void check_close(double actual, double expected, double tol, const std::string& message)
+{
+    if (std::abs(actual - expected) > tol) {
+        throw std::runtime_error(message + ": got " + std::to_string(actual) +
+                                 ", expected " + std::to_string(expected));
+    }
+}
+
+void check_angle_close(double actual, double expected, double tol, const std::string& message)
+{
+    const double delta = std::abs(cc::wrap_angle(actual - expected));
+    if (delta > tol) {
+        throw std::runtime_error(message + ": got " + std::to_string(actual) +
+                                 ", expected " + std::to_string(expected));
+    }
+}
+
+struct LegacyBackbone {
+    std::vector<cc::Vec3> coordinates;
+    cc::CoordinateGeometry geom;
+    cc::Mat3 root_frame;
+    cc::Vec3 root_N;
+};
+
+LegacyBackbone build_legacy_amide_backbone(const cc::State& state, const cc::Runtime& core)
+{
+    LegacyBackbone out;
+    out.coordinates.resize(static_cast<std::size_t>(core.n_atoms));
+    cc::Vec3 Cprev{0, 0, 0};
+    cc::Mat3 rotation = identity_test();
+    const int root = core.n_res / 2;
+
+    for (int r = 0; r < core.n_res; ++r) {
+        const double cn_len = r == 0 ? core.geom.CN[r] : core.geom.CN[r - 1];
+        if (r == root) out.root_frame = rotation;
+        const cc::Vec3 N = add(Cprev, mul(mat_col_test(rotation, 0), cn_len));
+        if (r == root) out.root_N = N;
+        out.coordinates[static_cast<std::size_t>(core.N[r])] = N;
+
+        rotation = mat_mul_test(mat_mul_test(rotation, core.T_CNCa[static_cast<std::size_t>(r)]),
+                                R_test(state.phi[static_cast<std::size_t>(r)]));
+        const cc::Vec3 CA = add(N, mul(mat_col_test(rotation, 0), core.geom.NCa[r]));
+        out.coordinates[static_cast<std::size_t>(core.CA[r])] = CA;
+
+        rotation = mat_mul_test(mat_mul_test(rotation, core.T_NCaC[static_cast<std::size_t>(r)]),
+                                R_test(state.psi[static_cast<std::size_t>(r)]));
+        const cc::Vec3 C = add(CA, mul(mat_col_test(rotation, 0), core.geom.CaC[r]));
+        out.coordinates[static_cast<std::size_t>(core.C[r])] = C;
+
+        Cprev = C;
+        if (r < core.n_res - 1) {
+            rotation = mat_mul_test(mat_mul_test(rotation, core.T_CaCN[static_cast<std::size_t>(r)]),
+                                    R_test(state.omega[static_cast<std::size_t>(r + 1)]));
+        }
+    }
+
+    const cc::Vec3 Cn = out.coordinates[static_cast<std::size_t>(core.C[core.n_res - 1])];
+    cc::Mat3 vrot = mat_mul_test(mat_mul_test(rotation, core.T_CaCN[static_cast<std::size_t>(core.n_res - 1)]),
+                                 R_test(state.omega[0]));
+    const cc::Vec3 virtual_N = add(Cn, mul(mat_col_test(vrot, 0), core.geom.CN[core.n_res - 1]));
+    vrot = mat_mul_test(vrot, core.T_CNCa[0]);
+    const cc::Vec3 virtual_CA = add(virtual_N, mul(mat_col_test(vrot, 0), core.geom.NCa[0]));
+    out.geom.cyc = soft_square_test(norm(Cn)) +
+                   soft_square_test(distance(virtual_N, out.coordinates[static_cast<std::size_t>(core.N[0])])) +
+                   soft_square_test(distance(virtual_CA, out.coordinates[static_cast<std::size_t>(core.CA[0])]));
+    out.geom.virtual_N = virtual_N;
+    out.geom.virtual_CA = virtual_CA;
+    return out;
+}
+
+cc::State fixed_coordinate_test_state(const cc::Runtime& core)
+{
+    cc::State state;
+    state.phi.resize(static_cast<std::size_t>(core.n_res));
+    state.psi.resize(static_cast<std::size_t>(core.n_res));
+    state.omega.resize(static_cast<std::size_t>(core.n_res));
+    for (int r = 0; r < core.n_res; ++r) {
+        state.phi[static_cast<std::size_t>(r)] = deg2rad_test(-80.0 + 7.0 * static_cast<double>(r % 5));
+        state.psi[static_cast<std::size_t>(r)] = deg2rad_test(110.0 - 11.0 * static_cast<double>(r % 7));
+        state.omega[static_cast<std::size_t>(r)] = cc::kPi + deg2rad_test(-4.0 + static_cast<double>(r % 4));
+    }
+    if (core.is_thioether) {
+        state.thioether_chi = {
+            deg2rad_test(70.0),
+            deg2rad_test(-65.0),
+            deg2rad_test(95.0),
+            deg2rad_test(-110.0)
+        };
+    }
+    return state;
 }
 
 void test_wrap_angle()
@@ -55,7 +258,29 @@ void test_config_defaults()
     check(std::abs(cfg.weights.rama - 0.2) < 1e-14, "default Rama weight");
     check(std::abs(cfg.weights.disulfide - 12.0) < 1e-14, "default disulfide weight");
     check(std::abs(cfg.schedule.k0 - 0.4) < 1e-14, "default phi/psi proposal radius");
+    check(std::abs(cfg.rama_cutoff - 12.0) < 1e-14, "default Rama cutoff");
+    check(std::abs(cfg.rama_cutoff_methyl - 4.0) < 1e-14, "default N-methyl Rama cutoff");
     check(cfg.criteria.disulfide.has_value(), "criteria disulfide default");
+
+    cc::Config custom = cc::parse_config_json(R"json({
+      "rama_cutoff": 8,
+      "rama_cutoff_methyl": 4
+    })json");
+    check(std::abs(custom.rama_cutoff - 8.0) < 1e-14, "explicit Rama cutoff");
+    check(std::abs(custom.rama_cutoff_methyl - 4.0) < 1e-14, "explicit N-methyl Rama cutoff");
+
+    auto expect_invalid = [](const char* text) {
+        try {
+            cc::Config invalid = cc::parse_config_json(text);
+            cc::validate_config(invalid);
+            check(false, "invalid Rama cutoff should be rejected");
+        } catch (const std::exception&) {
+        }
+    };
+    expect_invalid(R"json({"rama_cutoff": 0})json");
+    expect_invalid(R"json({"rama_cutoff": 13})json");
+    expect_invalid(R"json({"rama_cutoff_methyl": 0})json");
+    expect_invalid(R"json({"rama_cutoff_methyl": 13})json");
 }
 
 void test_model(const fs::path& asset_dir)
@@ -166,9 +391,12 @@ void test_cyclosporine_rama_metadata(const fs::path& asset_dir)
         const std::string table = "rama_prepro_" + model.residues[idx].rama_template +
                                   (core.rama.is_prepro[idx] ? "_prepro.table" : "_normal.table");
         const std::string rama_template = model.residues[idx].rama_template;
-        const double expected_cutoff = (rama_template == "NALA" || rama_template == "DNALA") ? 4.0 : 8.0;
+        const double expected_cutoff = (rama_template == "NALA" || rama_template == "DNALA") ? 6.0 : 12.0;
         check(std::abs(read_rama_cutoff(asset_dir / "RamaMap" / table) - expected_cutoff) < 1e-14,
               "cyclosporine Rama allowed cutoffs should match MATLAB tables");
+        const double expected_active_cutoff = (rama_template == "NALA" || rama_template == "DNALA") ? 4.0 : 12.0;
+        check(std::abs(core.rama.allowed_energy_cutoff[idx] - expected_active_cutoff) < 1e-14,
+              "runtime Rama allowed cutoffs should match config defaults");
     }
 }
 
@@ -214,6 +442,143 @@ void test_disulfide_spline_assets(const fs::path& asset_dir)
     check(std::isfinite(core.disulfide.NCaCaC.eval(180.0)), "NCaCaC spline eval finite");
 }
 
+void test_middle_root_coordinate_builder(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["SAR", "ALA", "GLY", "PRO", "CYS", "ALA", "GLY", "ALA", "PRO", "CYS", "ALA"],
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::State state = fixed_coordinate_test_state(core);
+
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    const int root = core.n_res / 2;
+    check(root == 5, "11-residue peptide should use residue 6 as middle root");
+    check_close(distance(coordinates[static_cast<std::size_t>(core.N[root])], {0, 0, 0}), 0.0, 1e-12,
+                "middle-root N should be at origin");
+
+    LegacyBackbone legacy = build_legacy_amide_backbone(state, core);
+    check_close(geom.cyc, legacy.geom.cyc, 1e-9, "middle-root closure score should match legacy N-to-C closure");
+    for (int r = 0; r < core.n_res; ++r) {
+        for (int atom : {core.N[r], core.CA[r], core.C[r]}) {
+            const cc::Vec3 expected = mat_transpose_vec_test(legacy.root_frame,
+                                                             sub(legacy.coordinates[static_cast<std::size_t>(atom)],
+                                                                 legacy.root_N));
+            check_close(distance(coordinates[static_cast<std::size_t>(atom)], expected), 0.0, 1e-9,
+                        "middle-root backbone coordinates should match legacy builder after frame alignment");
+        }
+    }
+}
+
+void test_middle_root_even_residue_count(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["ALA", "GLY", "ALA", "GLY", "ALA", "GLY", "ALA", "GLY", "ALA", "GLY"],
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::State state = fixed_coordinate_test_state(core);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    (void)geom;
+    const int root = core.n_res / 2;
+    check(root == 5, "10-residue peptide should use residue 6 as upper-middle root");
+    check_close(distance(coordinates[static_cast<std::size_t>(core.N[root])], {0, 0, 0}), 0.0, 1e-12,
+                "even middle-root N should be at origin");
+}
+
+void test_middle_root_preserves_internal_torsions(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["ALA", "GLY", "PRO", "ALA", "CYS", "SAR", "ALA", "GLY"],
+      "cyclization": {"type": "amide", "thioether_res": null},
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::State state = fixed_coordinate_test_state(core);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    (void)geom;
+
+    for (int r = 0; r < core.n_res; ++r) {
+        const cc::Vec3 N = coordinates[static_cast<std::size_t>(core.N[r])];
+        const cc::Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
+        const cc::Vec3 C = coordinates[static_cast<std::size_t>(core.C[r])];
+        check_close(distance(N, CA), core.geom.NCa[r], 1e-10, "N-CA length");
+        check_close(distance(CA, C), core.geom.CaC[r], 1e-10, "CA-C length");
+        check_close(angle3(N, CA, C), core.geom.NCaC[r], 1e-10, "N-CA-C angle");
+        if (r > 0) {
+            const cc::Vec3 Cprev = coordinates[static_cast<std::size_t>(core.C[r - 1])];
+            check_close(distance(Cprev, N), core.geom.CN[r - 1], 1e-10, "C-N length");
+            check_close(angle3(Cprev, N, CA), core.geom.CNCa[r], 1e-10, "C-N-CA angle");
+            check_angle_close(-torsion4(Cprev, N, CA, C), state.phi[static_cast<std::size_t>(r)], 1e-10, "phi torsion");
+        }
+        if (r < core.n_res - 1) {
+            const cc::Vec3 Nnext = coordinates[static_cast<std::size_t>(core.N[r + 1])];
+            const cc::Vec3 CAnext = coordinates[static_cast<std::size_t>(core.CA[r + 1])];
+            check_close(angle3(CA, C, Nnext), core.geom.CaCN[r], 1e-10, "CA-C-N angle");
+            check_angle_close(-torsion4(N, CA, C, Nnext), state.psi[static_cast<std::size_t>(r)], 1e-10, "psi torsion");
+            check_angle_close(-torsion4(CA, C, Nnext, CAnext), state.omega[static_cast<std::size_t>(r + 1)], 1e-10,
+                              "omega torsion");
+        }
+    }
+}
+
+void test_middle_root_thioether_coordinate_builder(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["ALA", "PRO", "GLY", "SAR", "GLY", "ALA", "PRO", "GLY", "CYS"],
+      "d_positions": [6, 7],
+      "n_methyl_positions": [6],
+      "cyclization": {"type": "thioether", "thioether_res": 9},
+      "disulfides": [],
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::State state = fixed_coordinate_test_state(core);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+
+    const int root = core.n_res / 2;
+    check_close(distance(coordinates[static_cast<std::size_t>(core.N[root])], {0, 0, 0}), 0.0, 1e-12,
+                "thioether middle-root N should be at origin");
+    check_close(distance(coordinates[static_cast<std::size_t>(core.linker_CO)],
+                         coordinates[static_cast<std::size_t>(core.N[0])]),
+                core.linker_CoN, 1e-10, "thioether CO-N1 length");
+    check_close(distance(coordinates[static_cast<std::size_t>(core.linker_CP2)],
+                         coordinates[static_cast<std::size_t>(core.linker_CO)]),
+                core.linker_CpCo, 1e-10, "thioether CP2-CO length");
+    check_close(distance(geom.virtual_S, coordinates[static_cast<std::size_t>(core.linker_CP2)]),
+                core.linker_SCp, 1e-10, "thioether virtual S-CP2 length");
+    check(std::isfinite(geom.cyc), "thioether middle-root closure should be finite");
+
+    for (int r = 0; r < core.n_res; ++r) {
+        const cc::Vec3 N = coordinates[static_cast<std::size_t>(core.N[r])];
+        const cc::Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
+        const cc::Vec3 C = coordinates[static_cast<std::size_t>(core.C[r])];
+        check_close(distance(N, CA), core.geom.NCa[r], 1e-10, "thioether N-CA length");
+        check_close(distance(CA, C), core.geom.CaC[r], 1e-10, "thioether CA-C length");
+        if (r > 0) {
+            const cc::Vec3 Cprev = coordinates[static_cast<std::size_t>(core.C[r - 1])];
+            check_close(distance(Cprev, N), core.geom.CN[r - 1], 1e-10, "thioether C-N length");
+        }
+    }
+}
 
 void test_closing_omega_from_coordinates()
 {
@@ -254,6 +619,10 @@ int main(int argc, char** argv)
         test_cyclosporine_rama_metadata(asset_dir);
         test_rama_by_residue_sum(asset_dir);
         test_disulfide_spline_assets(asset_dir);
+        test_middle_root_coordinate_builder(asset_dir);
+        test_middle_root_even_residue_count(asset_dir);
+        test_middle_root_preserves_internal_torsions(asset_dir);
+        test_middle_root_thioether_coordinate_builder(asset_dir);
         test_closing_omega_from_coordinates();
         std::cout << "unit tests passed\n";
     } catch (const std::exception& e) {

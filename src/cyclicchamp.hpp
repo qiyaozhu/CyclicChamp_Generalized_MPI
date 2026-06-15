@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace cc {
@@ -73,6 +74,8 @@ struct Config {
     bool write_pdb = true;
     bool verbose = true;
     std::string native_pdb;
+    double rama_cutoff = 12.0;
+    double rama_cutoff_methyl = 4.0;
     double ramp0 = 1.0;
     Weights weights;
     ScheduleConfig schedule;
@@ -118,12 +121,20 @@ struct State {
     std::vector<double> thioether_chi;
 };
 
+struct CoordinateGeometry {
+    double cyc = 0.0;
+    Vec3 virtual_S;
+    Vec3 virtual_N;
+    Vec3 virtual_CA;
+    Vec3 virtual_CP2;
+    Vec3 virtual_CO;
+};
+
 struct Candidate {
     bool has_candidate = false;
     Scores scores;
     State state;
     std::vector<Vec3> coordinates;
-    std::vector<double> rama_by_residue;
 };
 
 struct TrajectoryResult {
@@ -137,7 +148,6 @@ struct TrajectoryResult {
     double native_rmsd = 0.0;
     double sa_seconds = 0.0;
     double pdb_seconds = 0.0;
-    std::vector<double> rama_by_residue;
 };
 
 struct Atom {
@@ -229,7 +239,7 @@ struct RamaPacked {
     double step = 0.0;
     double step_deg = 10.0;
     double inv_step_deg = 0.1;
-    double allowed_energy_cutoff = 12.0;
+    std::vector<double> allowed_energy_cutoff;
     std::vector<unsigned char> map;
     std::vector<double> coeff;
     std::vector<std::array<double, 2>> offset_deg;
@@ -387,6 +397,7 @@ std::filesystem::path resolve_asset_dir(const std::string& requested);
 Model build_model(const Config& config, const std::filesystem::path& asset_dir);
 Runtime build_runtime(const Model& model, Config& config, const std::filesystem::path& asset_dir);
 NativeReference build_native_reference(const Config& config, const Model& model);
+std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const State& state, const Runtime& core);
 double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core);
 double rama_score_state(const State& state, const Runtime& core);
 std::vector<double> rama_score_by_residue(const State& state, const Runtime& core);
@@ -400,8 +411,6 @@ TrajectoryResult run_trajectory(int trajectory_id,
 
 std::string result_csv_header();
 std::string result_to_csv_row(const TrajectoryResult& result);
-std::string rama_by_residue_csv_header();
-std::string rama_by_residue_to_csv_rows(const TrajectoryResult& result, const Model& model, const Runtime& core);
 void write_pdb(const std::vector<Vec3>& coordinates, const Model& model, const std::filesystem::path& filename);
 void write_manifest(const Config& config,
                     const Model& model,

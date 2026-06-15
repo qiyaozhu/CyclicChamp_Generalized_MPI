@@ -7,6 +7,7 @@ import argparse
 import shutil
 from pathlib import Path
 
+import numpy as np
 import scipy.io
 from scipy.interpolate import CubicSpline
 
@@ -34,6 +35,44 @@ def write_numbers(handle, values, per_line=8):
         handle.write("\n")
 
 
+def rama_export_cutoff(template: str) -> float:
+    return 6.0 if template.upper() in {"NALA", "DNALA"} else 12.0
+
+
+def clean_allowed_map(allowed: np.ndarray, min_component_size: int = 10) -> np.ndarray:
+    allowed = np.asarray(allowed, dtype=bool)
+    n_phi, n_psi = allowed.shape
+    visited = np.zeros_like(allowed, dtype=bool)
+    cleaned = np.zeros_like(allowed, dtype=bool)
+
+    for i0 in range(n_phi):
+        for j0 in range(n_psi):
+            if not allowed[i0, j0] or visited[i0, j0]:
+                continue
+
+            stack = [(i0, j0)]
+            visited[i0, j0] = True
+            component: list[tuple[int, int]] = []
+            while stack:
+                i, j = stack.pop()
+                component.append((i, j))
+                for di in (-1, 0, 1):
+                    for dj in (-1, 0, 1):
+                        if di == 0 and dj == 0:
+                            continue
+                        ni = (i + di) % n_phi
+                        nj = (j + dj) % n_psi
+                        if allowed[ni, nj] and not visited[ni, nj]:
+                            visited[ni, nj] = True
+                            stack.append((ni, nj))
+
+            if len(component) >= min_component_size:
+                for i, j in component:
+                    cleaned[i, j] = True
+
+    return cleaned
+
+
 def export_rama(src: Path, dst: Path) -> None:
     rama_src = src / "RamaMap"
     rama_dst = dst / "RamaMap"
@@ -41,7 +80,7 @@ def export_rama(src: Path, dst: Path) -> None:
     required = {
         "template_name", "resname", "source_file", "is_prepro", "mirror",
         "allowed_energy_cutoff", "n_bins", "step", "offset_deg", "phi_grid",
-        "psi_grid", "Map", "A",
+        "psi_grid", "raw_score", "Map", "A",
     }
     for mat_path in sorted(rama_src.glob("rama_prepro_*.mat")):
         data = scipy.io.loadmat(mat_path, squeeze_me=True, chars_as_strings=True)
@@ -62,6 +101,8 @@ def export_rama(src: Path, dst: Path) -> None:
             )
         resname = mat_string(data["resname"])
         source_file = mat_string(data["source_file"])
+        allowed_energy_cutoff = rama_export_cutoff(template)
+        rama_map = clean_allowed_map(np.asarray(data["raw_score"]) <= allowed_energy_cutoff)
         with out_path.open("w") as handle:
             handle.write("CYCLICCHAMP_RAMA_V1\n")
             handle.write(f"template {template}\n")
@@ -70,7 +111,7 @@ def export_rama(src: Path, dst: Path) -> None:
             handle.write(f"source_file {source_file}\n")
             handle.write(f"is_prepro {1 if is_prepro else 0}\n")
             handle.write(f"mirror {1 if mat_bool(data['mirror']) else 0}\n")
-            handle.write(f"allowed_energy_cutoff {float(data['allowed_energy_cutoff']):.17g}\n")
+            handle.write(f"allowed_energy_cutoff {allowed_energy_cutoff:.17g}\n")
             handle.write(f"n_bins {int(data['n_bins'])}\n")
             handle.write(f"step {float(data['step']):.17g}\n")
             offset = data["offset_deg"].reshape(-1)
@@ -79,8 +120,10 @@ def export_rama(src: Path, dst: Path) -> None:
             write_numbers(handle, data["phi_grid"].reshape(-1))
             handle.write("psi_grid\n")
             write_numbers(handle, data["psi_grid"].reshape(-1))
+            handle.write("raw_score\n")
+            write_numbers(handle, data["raw_score"].reshape(-1, order="C"), per_line=36)
             handle.write("Map\n")
-            write_numbers(handle, data["Map"].astype(int).reshape(-1, order="C"), per_line=36)
+            write_numbers(handle, rama_map.astype(int).reshape(-1, order="C"), per_line=36)
             handle.write("A\n")
             write_numbers(handle, data["A"].reshape(-1, order="C"), per_line=8)
             handle.write("END\n")

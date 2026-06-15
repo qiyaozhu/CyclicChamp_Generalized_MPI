@@ -136,6 +136,17 @@ Mat3 mat_mul(const Mat3& a, const Mat3& b)
     return out;
 }
 
+Mat3 mat_transpose(const Mat3& a)
+{
+    Mat3 out;
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            mat_at(out, r, c) = mat_at(a, c, r);
+        }
+    }
+    return out;
+}
+
 Vec3 mat_col(const Mat3& a, int c)
 {
     return {mat_at(a, 0, c), mat_at(a, 1, c), mat_at(a, 2, c)};
@@ -833,6 +844,7 @@ struct RamaEntry {
     std::array<double, 2> offset_deg{0.0, 0.0};
     std::vector<double> phi_grid;
     std::vector<double> psi_grid;
+    std::vector<double> raw_score;
     std::vector<unsigned char> map;
     std::vector<double> coeff;
 };
@@ -863,6 +875,7 @@ RamaEntry load_rama_entry(const fs::path& path)
     bool seen_offset_deg = false;
     bool seen_phi_grid = false;
     bool seen_psi_grid = false;
+    bool seen_raw_score = false;
     bool seen_map = false;
     bool seen_coeff = false;
     while (in >> token) {
@@ -885,6 +898,10 @@ RamaEntry load_rama_entry(const fs::path& path)
             e.psi_grid.resize(static_cast<std::size_t>(e.n_bins));
             for (double& x : e.psi_grid) in >> x;
             seen_psi_grid = true;
+        } else if (token == "raw_score") {
+            e.raw_score.resize(static_cast<std::size_t>(e.n_bins * e.n_bins));
+            for (double& x : e.raw_score) in >> x;
+            seen_raw_score = true;
         } else if (token == "Map") {
             e.map.resize(static_cast<std::size_t>(e.n_bins * e.n_bins));
             int v = 0;
@@ -904,13 +921,14 @@ RamaEntry load_rama_entry(const fs::path& path)
     require(seen_template && seen_situation && seen_resname && seen_source_file &&
                 seen_is_prepro && seen_mirror && seen_allowed_energy_cutoff &&
                 seen_n_bins && seen_step && seen_offset_deg && seen_phi_grid &&
-                seen_psi_grid && seen_map && seen_coeff,
+                seen_psi_grid && seen_raw_score && seen_map && seen_coeff,
             "Incomplete Rama asset metadata: " + path.string());
     require(static_cast<bool>(in), "Could not read complete Rama asset: " + path.string());
     require(e.n_bins == 36, "Unsupported Rama bin count in " + path.string());
     require(std::abs(e.step - deg2rad(10.0)) < 1e-12, "Unsupported Rama step in " + path.string());
     require(e.phi_grid.size() == 36U && e.psi_grid.size() == 36U &&
-                e.map.size() == 36U * 36U && e.coeff.size() == 36U * 36U * 16U,
+                e.raw_score.size() == 36U * 36U && e.map.size() == 36U * 36U &&
+                e.coeff.size() == 36U * 36U * 16U,
             "Incomplete Rama asset arrays: " + path.string());
     return e;
 }
@@ -939,7 +957,72 @@ std::string expected_rama_resname(const std::string& template_name)
 double expected_rama_allowed_energy_cutoff(const std::string& template_name)
 {
     const std::string t = upper(template_name);
-    return (t == "NALA" || t == "DNALA") ? 4.0 : 8.0;
+    return (t == "NALA" || t == "DNALA") ? 6.0 : 12.0;
+}
+
+double active_rama_allowed_energy_cutoff(const std::string& template_name, const Config& config)
+{
+    const std::string t = upper(template_name);
+    return (t == "NALA" || t == "DNALA") ? config.rama_cutoff_methyl : config.rama_cutoff;
+}
+
+std::vector<unsigned char> allowed_map_from_raw_score(const std::vector<double>& raw_score,
+                                                      double allowed_energy_cutoff,
+                                                      int n_bins)
+{
+    constexpr std::size_t min_component_size = 10;
+    const int n_total = n_bins * n_bins;
+    require(raw_score.size() == static_cast<std::size_t>(n_total), "Rama raw score size mismatch");
+
+    std::vector<unsigned char> map(static_cast<std::size_t>(n_total), 0);
+    for (int idx = 0; idx < n_total; ++idx) {
+        map[static_cast<std::size_t>(idx)] =
+            static_cast<unsigned char>(raw_score[static_cast<std::size_t>(idx)] <= allowed_energy_cutoff);
+    }
+
+    std::vector<unsigned char> visited(static_cast<std::size_t>(n_total), 0);
+    std::vector<unsigned char> cleaned(static_cast<std::size_t>(n_total), 0);
+    auto index = [n_bins](int i, int j) { return i * n_bins + j; };
+
+    for (int i0 = 0; i0 < n_bins; ++i0) {
+        for (int j0 = 0; j0 < n_bins; ++j0) {
+            const int start = index(i0, j0);
+            if (!map[static_cast<std::size_t>(start)] || visited[static_cast<std::size_t>(start)]) continue;
+
+            std::vector<int> component;
+            std::queue<int> q;
+            q.push(start);
+            visited[static_cast<std::size_t>(start)] = 1;
+
+            while (!q.empty()) {
+                const int current = q.front();
+                q.pop();
+                component.push_back(current);
+                const int i = current / n_bins;
+                const int j = current % n_bins;
+
+                for (int di = -1; di <= 1; ++di) {
+                    for (int dj = -1; dj <= 1; ++dj) {
+                        if (di == 0 && dj == 0) continue;
+                        const int ni = (i + di + n_bins) % n_bins;
+                        const int nj = (j + dj + n_bins) % n_bins;
+                        const int next = index(ni, nj);
+                        const auto next_idx = static_cast<std::size_t>(next);
+                        if (map[next_idx] && !visited[next_idx]) {
+                            visited[next_idx] = 1;
+                            q.push(next);
+                        }
+                    }
+                }
+            }
+
+            if (component.size() >= min_component_size) {
+                for (int idx : component) cleaned[static_cast<std::size_t>(idx)] = 1;
+            }
+        }
+    }
+
+    return cleaned;
 }
 
 void validate_rama_entry_for_residue(const RamaEntry& e,
@@ -1211,6 +1294,8 @@ Config parse_config_json(const std::string& text)
     if (auto v = root.find("write_pdb")) config.write_pdb = json::as_bool(*v, "write_pdb");
     if (auto v = root.find("verbose")) config.verbose = json::as_bool(*v, "verbose");
     if (auto v = root.find("native_pdb")) config.native_pdb = json::as_string(*v, "native_pdb");
+    if (auto v = root.find("rama_cutoff")) config.rama_cutoff = json::as_number(*v, "rama_cutoff");
+    if (auto v = root.find("rama_cutoff_methyl")) config.rama_cutoff_methyl = json::as_number(*v, "rama_cutoff_methyl");
     if (auto v = root.find("ramp0")) config.ramp0 = json::as_number(*v, "ramp0");
     if (auto v = root.find("weights")) parse_weights(*v, config);
     if (auto v = root.find("schedule")) parse_schedule(*v, config);
@@ -1251,6 +1336,9 @@ void validate_config(const Config& config)
     require(config.schedule.k0 >= 0.0 && config.schedule.omega_k0 >= 0.0 &&
                 config.schedule.omega_nsub_k0 >= 0.0,
             "schedule move radii must be nonnegative");
+    require(config.rama_cutoff > 0.0 && config.rama_cutoff <= 12.0, "rama_cutoff must be > 0 and <= 12");
+    require(config.rama_cutoff_methyl > 0.0 && config.rama_cutoff_methyl <= 12.0,
+            "rama_cutoff_methyl must be > 0 and <= 12");
     require(config.ramp0 >= 0.0, "ramp0 must be nonnegative");
     if (config.criteria.hbond_count) require(*config.criteria.hbond_count >= 0, "criteria.hbond_count must be nonnegative");
 }
@@ -1468,7 +1556,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.rama.step = deg2rad(10.0);
     core.rama.step_deg = 10.0;
     core.rama.inv_step_deg = 0.1;
-    core.rama.allowed_energy_cutoff = 12.0;
+    core.rama.allowed_energy_cutoff.assign(static_cast<std::size_t>(n), 0.0);
     core.rama.map.assign(static_cast<std::size_t>(n * 36 * 36), 0);
     core.rama.coeff.assign(static_cast<std::size_t>(n * 36 * 36 * 16), 0.0);
     core.rama.offset_deg.resize(n); core.rama.phi_grid.resize(static_cast<std::size_t>(n * 36));
@@ -1483,7 +1571,12 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         if (it == loaded_rama.end()) it = loaded_rama.emplace(file, load_rama_entry(asset_dir / "RamaMap" / file)).first;
         const RamaEntry& e = it->second;
         validate_rama_entry_for_residue(e, file, model.residues[static_cast<std::size_t>(r)], prepro);
+        const double active_cutoff = active_rama_allowed_energy_cutoff(
+            model.residues[static_cast<std::size_t>(r)].rama_template, config);
+        const std::vector<unsigned char> active_map =
+            allowed_map_from_raw_score(e.raw_score, active_cutoff, e.n_bins);
         const bool rama_mirror = model.residues[static_cast<std::size_t>(r)].rama_mirror;
+        core.rama.allowed_energy_cutoff[static_cast<std::size_t>(r)] = active_cutoff;
         core.rama.offset_deg[static_cast<std::size_t>(r)] = e.offset_deg;
         core.rama.mirror[static_cast<std::size_t>(r)] = static_cast<unsigned char>(rama_mirror);
         core.rama.source_file[static_cast<std::size_t>(r)] = e.source_file;
@@ -1497,8 +1590,8 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
             for (int j = 0; j < 36; ++j) {
                 const auto src = static_cast<std::size_t>(i * 36 + j);
                 const auto dst = static_cast<std::size_t>((r * 36 + i) * 36 + j);
-                core.rama.map[dst] = e.map[src];
-                if (e.map[src]) {
+                core.rama.map[dst] = active_map[src];
+                if (active_map[src]) {
                     core.rama.allowed_i[static_cast<std::size_t>(r)].push_back(i);
                     core.rama.allowed_j[static_cast<std::size_t>(r)].push_back(j);
                 }
@@ -1694,15 +1787,6 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
 }
 
 namespace {
-
-struct CoordinateGeometry {
-    double cyc = 0.0;
-    Vec3 virtual_S;
-    Vec3 virtual_N;
-    Vec3 virtual_CA;
-    Vec3 virtual_CP2;
-    Vec3 virtual_CO;
-};
 
 State wrap_state(State state)
 {
@@ -1929,51 +2013,103 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
     }
 }
 
-std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const State& state, const Runtime& core)
+void attach_thioether_linker(std::vector<Vec3>& coordinates, const State& state, const Runtime& core,
+                             CoordinateGeometry& geom)
 {
+    const int r = core.thioether_res;
+    const Vec3 CO = coordinates[static_cast<std::size_t>(core.linker_CO)];
+    const Vec3 N1 = coordinates[static_cast<std::size_t>(core.N[0])];
+    const Vec3 SG = coordinates[static_cast<std::size_t>(core.SG[r])];
+    const Vec3 CB = coordinates[static_cast<std::size_t>(core.CB[r])];
+    const Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
+    const Vec3 CP2 = coordinates[static_cast<std::size_t>(core.linker_CP2)];
+    coordinates[static_cast<std::size_t>(core.linker_OP1)] =
+        kinematic_chain(N1, CP2, CO, core.linker_CoO, core.linker_CpCoO, core.linker_NCpCoO);
+    const Vec3 virtual_CP2 = kinematic_chain(CA, CB, SG, core.linker_SCp, core.geom.CbSCp[r], state.thioether_chi[2]);
+    const Vec3 virtual_CO = kinematic_chain(CB, SG, virtual_CP2, core.linker_CpCo, core.linker_SCpCo, state.thioether_chi[3]);
+    geom.cyc = core.thioether_closure[0] * soft_square(norm(geom.virtual_S - SG)) +
+               core.thioether_closure[1] * soft_square(norm(virtual_CP2 - CP2)) +
+               core.thioether_closure[2] * soft_square(norm(virtual_CO - CO));
+    geom.virtual_CP2 = virtual_CP2;
+    geom.virtual_CO = virtual_CO;
+}
+
+std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(const State& state, const Runtime& core)
+{
+    require(core.n_res >= 2, "Middle-root coordinate builder requires at least two residues");
+
     std::vector<Vec3> coordinates(static_cast<std::size_t>(core.n_atoms));
     CoordinateGeometry geom;
-    Vec3 Cprev{0, 0, 0};
-    Mat3 rotation = identity();
+    const int n = core.n_res;
+    const int root = n / 2;
 
-    if (core.is_thioether) {
-        const Vec3 virtual_S{0, 0, 0};
-        const Vec3 CP2 = virtual_S + mat_col(rotation, 0) * core.linker_SCp;
-        coordinates[static_cast<std::size_t>(core.linker_CP2)] = CP2;
-        rotation = mat_mul(mat_mul(rotation, core.linker_T_SCpCo), R(state.thioether_chi[0]));
-        const Vec3 CO = CP2 + mat_col(rotation, 0) * core.linker_CpCo;
-        coordinates[static_cast<std::size_t>(core.linker_CO)] = CO;
-        rotation = mat_mul(mat_mul(rotation, core.linker_T_CpCoN), R(state.omega[0]));
-        Cprev = CO;
-        geom.virtual_S = virtual_S;
-    }
+    const Vec3 root_N{0, 0, 0};
+    Mat3 incoming = identity();
+    coordinates[static_cast<std::size_t>(core.N[root])] = root_N;
 
-    for (int r = 0; r < core.n_res; ++r) {
-        double cn_len = 0.0;
-        if (core.is_thioether && r == 0) cn_len = core.linker_CoN;
-        else if (r == 0) cn_len = core.geom.CN[r];
-        else cn_len = core.geom.CN[r - 1];
-        const Vec3 N = Cprev + mat_col(rotation, 0) * cn_len;
+    Vec3 Cprev = root_N - mat_col(incoming, 0) * core.geom.CN[root - 1];
+    Mat3 rotation = incoming;
+    for (int r = root; r < n; ++r) {
+        Vec3 N = root_N;
+        if (r != root) N = Cprev + mat_col(rotation, 0) * core.geom.CN[r - 1];
         coordinates[static_cast<std::size_t>(core.N[r])] = N;
+
         rotation = mat_mul(mat_mul(rotation, core.T_CNCa[static_cast<std::size_t>(r)]), R(state.phi[static_cast<std::size_t>(r)]));
         const Vec3 CA = N + mat_col(rotation, 0) * core.geom.NCa[r];
         coordinates[static_cast<std::size_t>(core.CA[r])] = CA;
+
         rotation = mat_mul(mat_mul(rotation, core.T_NCaC[static_cast<std::size_t>(r)]), R(state.psi[static_cast<std::size_t>(r)]));
         const Vec3 C = CA + mat_col(rotation, 0) * core.geom.CaC[r];
         coordinates[static_cast<std::size_t>(core.C[r])] = C;
+
         Cprev = C;
-        if (r < core.n_res - 1) {
+        if (r < n - 1) {
             rotation = mat_mul(mat_mul(rotation, core.T_CaCN[static_cast<std::size_t>(r)]), R(state.omega[static_cast<std::size_t>(r + 1)]));
         }
     }
+    const Mat3 final_ca_c_frame = rotation;
 
-    if (!core.is_thioether) {
-        const Vec3 Cn = coordinates[static_cast<std::size_t>(core.C[core.n_res - 1])];
-        Mat3 vrot = mat_mul(mat_mul(rotation, core.T_CaCN[static_cast<std::size_t>(core.n_res - 1)]), R(state.omega[0]));
-        const Vec3 virtual_N = Cn + mat_col(vrot, 0) * core.geom.CN[core.n_res - 1];
+    Vec3 next_N = root_N;
+    Mat3 next_frame = incoming;
+    for (int r = root - 1; r >= 0; --r) {
+        const Vec3 C = next_N - mat_col(next_frame, 0) * core.geom.CN[r];
+        coordinates[static_cast<std::size_t>(core.C[r])] = C;
+
+        const Mat3 ca_c_step = mat_mul(core.T_CaCN[static_cast<std::size_t>(r)], R(state.omega[static_cast<std::size_t>(r + 1)]));
+        const Mat3 ca_c_frame = mat_mul(next_frame, mat_transpose(ca_c_step));
+        const Vec3 CA = C - mat_col(ca_c_frame, 0) * core.geom.CaC[r];
+        coordinates[static_cast<std::size_t>(core.CA[r])] = CA;
+
+        const Mat3 n_ca_step = mat_mul(core.T_NCaC[static_cast<std::size_t>(r)], R(state.psi[static_cast<std::size_t>(r)]));
+        const Mat3 n_ca_frame = mat_mul(ca_c_frame, mat_transpose(n_ca_step));
+        const Vec3 N = CA - mat_col(n_ca_frame, 0) * core.geom.NCa[r];
+        coordinates[static_cast<std::size_t>(core.N[r])] = N;
+
+        const Mat3 c_n_step = mat_mul(core.T_CNCa[static_cast<std::size_t>(r)], R(state.phi[static_cast<std::size_t>(r)]));
+        next_frame = mat_mul(n_ca_frame, mat_transpose(c_n_step));
+        next_N = N;
+    }
+
+    if (core.is_thioether) {
+        const Vec3 N1 = coordinates[static_cast<std::size_t>(core.N[0])];
+        const Mat3 co_n_step = mat_mul(core.linker_T_CpCoN, R(state.omega[0]));
+        const Vec3 CO = N1 - mat_col(next_frame, 0) * core.linker_CoN;
+        const Mat3 cp_co_frame = mat_mul(next_frame, mat_transpose(co_n_step));
+        const Vec3 CP2 = CO - mat_col(cp_co_frame, 0) * core.linker_CpCo;
+        const Mat3 s_cp_step = mat_mul(core.linker_T_SCpCo, R(state.thioether_chi[0]));
+        const Mat3 s_cp_frame = mat_mul(cp_co_frame, mat_transpose(s_cp_step));
+        const Vec3 virtual_S = CP2 - mat_col(s_cp_frame, 0) * core.linker_SCp;
+        coordinates[static_cast<std::size_t>(core.linker_CO)] = CO;
+        coordinates[static_cast<std::size_t>(core.linker_CP2)] = CP2;
+        geom.virtual_S = virtual_S;
+    } else {
+        const Vec3 virtual_Cprev = coordinates[static_cast<std::size_t>(core.N[0])] - mat_col(next_frame, 0) * core.geom.CN[0];
+        const Vec3 Cn = coordinates[static_cast<std::size_t>(core.C[n - 1])];
+        Mat3 vrot = mat_mul(mat_mul(final_ca_c_frame, core.T_CaCN[static_cast<std::size_t>(n - 1)]), R(state.omega[0]));
+        const Vec3 virtual_N = Cn + mat_col(vrot, 0) * core.geom.CN[n - 1];
         vrot = mat_mul(vrot, core.T_CNCa[0]);
         const Vec3 virtual_CA = virtual_N + mat_col(vrot, 0) * core.geom.NCa[0];
-        geom.cyc = soft_square(norm(Cn - Vec3{0, 0, 0})) +
+        geom.cyc = soft_square(norm(Cn - virtual_Cprev)) +
                    soft_square(norm(virtual_N - coordinates[static_cast<std::size_t>(core.N[0])])) +
                    soft_square(norm(virtual_CA - coordinates[static_cast<std::size_t>(core.CA[0])]));
         geom.virtual_N = virtual_N;
@@ -1981,26 +2117,7 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const
     }
 
     attach_nonmainchain_atoms(coordinates, state, core);
-
-    if (core.is_thioether) {
-        const int r = core.thioether_res;
-        const Vec3 CO = coordinates[static_cast<std::size_t>(core.linker_CO)];
-        const Vec3 N1 = coordinates[static_cast<std::size_t>(core.N[0])];
-        const Vec3 SG = coordinates[static_cast<std::size_t>(core.SG[r])];
-        const Vec3 CB = coordinates[static_cast<std::size_t>(core.CB[r])];
-        const Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
-        const Vec3 CP2 = coordinates[static_cast<std::size_t>(core.linker_CP2)];
-        coordinates[static_cast<std::size_t>(core.linker_OP1)] =
-            kinematic_chain(N1, CP2, CO, core.linker_CoO, core.linker_CpCoO, core.linker_NCpCoO);
-        const Vec3 virtual_CP2 = kinematic_chain(CA, CB, SG, core.linker_SCp, core.geom.CbSCp[r], state.thioether_chi[2]);
-        const Vec3 virtual_CO = kinematic_chain(CB, SG, virtual_CP2, core.linker_CpCo, core.linker_SCpCo, state.thioether_chi[3]);
-        geom.cyc = core.thioether_closure[0] * soft_square(norm(geom.virtual_S - SG)) +
-                   core.thioether_closure[1] * soft_square(norm(virtual_CP2 - CP2)) +
-                   core.thioether_closure[2] * soft_square(norm(virtual_CO - CO));
-        geom.virtual_CP2 = virtual_CP2;
-        geom.virtual_CO = virtual_CO;
-    }
-
+    if (core.is_thioether) attach_thioether_linker(coordinates, state, core, geom);
     return {std::move(coordinates), geom};
 }
 
@@ -2452,6 +2569,11 @@ double candidate_native_rmsd(const std::vector<Vec3>& coordinates, const NativeR
 
 } // namespace
 
+std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const State& state, const Runtime& core)
+{
+    return build_middle_root_coordinates(state, core);
+}
+
 double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core)
 {
     if (core.n_res <= 0) throw std::runtime_error("Cannot compute closing omega without residues");
@@ -2568,9 +2690,6 @@ TrajectoryResult run_trajectory(int trajectory_id,
                     best.scores = scores;
                     best.state = state;
                     best.coordinates = coordinates;
-                    best.rama_by_residue = core.compute_rama
-                        ? rama_score_by_residue_impl(state, core)
-                        : std::vector<double>(static_cast<std::size_t>(core.n_res), 0.0);
                 }
             }
         }
@@ -2588,7 +2707,6 @@ TrajectoryResult run_trajectory(int trajectory_id,
     if (best.has_candidate) {
         result.has_candidate = true;
         result.scores = best.scores;
-        result.rama_by_residue = best.rama_by_residue;
         result.native_rmsd = candidate_native_rmsd(best.coordinates, native_ref);
         if (config.write_pdb) {
             char name[64];
@@ -2640,33 +2758,6 @@ std::string result_to_csv_row(const TrajectoryResult& r)
         << r.scores.hbond << ',' << r.scores.oversat << ',' << r.scores.rama << ',' << r.scores.omega << ','
         << r.scores.thioether << ',' << r.scores.disulfide_ramp << ',' << r.scores.disulfide << ','
         << r.accept_count << ',' << r.accept_rate << ',' << r.native_rmsd << ',' << r.sa_seconds << ',' << r.pdb_seconds << '\n';
-    return out.str();
-}
-
-std::string rama_by_residue_csv_header()
-{
-    return "trajectory_id,rank,filename,residue_index,residue_name,rama_template,rama_is_prepro,"
-           "rama_source_file,cyclicchamp_rama\n";
-}
-
-std::string rama_by_residue_to_csv_rows(const TrajectoryResult& r, const Model& model, const Runtime& core)
-{
-    if (!r.has_candidate) return "";
-    if (static_cast<int>(r.rama_by_residue.size()) != model.n_res) {
-        throw Error("Per-residue Rama output does not match model residue count for trajectory " +
-                    std::to_string(r.trajectory_id));
-    }
-    std::ostringstream out;
-    out << std::setprecision(17);
-    for (int i = 0; i < model.n_res; ++i) {
-        const auto idx = static_cast<std::size_t>(i);
-        out << r.trajectory_id << ',' << r.rank << ',' << csv_escape(r.filename) << ','
-            << (i + 1) << ',' << csv_escape(model.residues[idx].input_name) << ','
-            << csv_escape(model.residues[idx].rama_template) << ','
-            << (core.rama.is_prepro[idx] ? 1 : 0) << ','
-            << csv_escape(core.rama.source_file[idx]) << ','
-            << r.rama_by_residue[idx] << '\n';
-    }
     return out.str();
 }
 

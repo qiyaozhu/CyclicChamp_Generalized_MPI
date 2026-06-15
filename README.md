@@ -31,6 +31,13 @@ Outputs:
 - `SA000001_best.pdb` style files for successful trajectories when `write_pdb`
   is true
 
+Rama allowed-region defaults are `"rama_cutoff": 12` for ordinary residues and
+`"rama_cutoff_methyl": 4` for N-methyl alpha residues (`NALA`/`DNALA`). These
+JSON fields control the phi/psi bins used for initialization and proposals only;
+Rama score criteria are controlled separately by `criteria.rama_factor`. Changing
+these JSON cutoffs does not require regenerating `assets/v1`; runtime derives
+the active maps from the raw Rama scores stored in the asset tables.
+
 ## Assets
 
 Runtime assets live under `assets/v1`. They are plain text tables converted
