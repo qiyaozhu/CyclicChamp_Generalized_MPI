@@ -82,6 +82,7 @@ struct HbondModelIndices {
     std::vector<int> acceptorO, acceptorC, acceptorCA, acceptorRes;
     std::vector<int> donorH, donorN, donorCA, donorRes;
     int ring_size = 0;
+    bool cyclic = true;
 };
 
 int hbond_slot(const Model& model, int r0)
@@ -93,6 +94,7 @@ HbondModelIndices build_hbond_indices(const Model& model)
 {
     HbondModelIndices hb;
     hb.ring_size = model.is_thioether ? model.n_res + 2 : model.n_res;
+    hb.cyclic = model.has_cyclization;
     if (model.is_thioether) {
         hb.acceptorO.push_back(model.linker_op1);
         hb.acceptorC.push_back(model.linker_co);
@@ -465,6 +467,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.n_res = model.n_res;
     core.n_atoms = model.n_atoms;
     core.sequence = model.sequence;
+    core.has_cyclization = model.has_cyclization;
     core.is_thioether = model.is_thioether;
     core.thioether_res = model.thioether_res;
     const int n = model.n_res;
@@ -657,6 +660,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
 
     HbondModelIndices hbidx = build_hbond_indices(model);
     core.hbond.ring_size = hbidx.ring_size;
+    core.hbond.cyclic = hbidx.cyclic;
     core.hbond.penalty = config.hbond_penalty;
     core.hbond.reward = config.hbond_reward;
     core.hbond.threshold = 3.4473 * 2.0 * std::sqrt(3.0);
@@ -721,14 +725,15 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
                                                0);
     }
     if (*config.weights.hbond == 0.0 || *config.criteria.hbond_count <= 0) config.criteria.hbond_count = 0;
-    if (config.weights.cyc == 0.0) config.criteria.cyc = std::numeric_limits<double>::infinity();
+    if (!model.has_cyclization || config.weights.cyc == 0.0) config.criteria.cyc = std::numeric_limits<double>::infinity();
     if (config.weights.rep == 0.0) config.criteria.rep_factor = std::numeric_limits<double>::infinity();
     if (config.weights.rama == 0.0) config.criteria.rama_factor = std::numeric_limits<double>::infinity();
     if (config.weights.disulfide == 0.0) config.criteria.disulfide = std::numeric_limits<double>::infinity();
 
-    core.weights = {config.weights.cyc, config.weights.rep, *config.weights.hbond, config.weights.rama,
+    const double cyc_weight = model.has_cyclization ? config.weights.cyc : 0.0;
+    core.weights = {cyc_weight, config.weights.rep, *config.weights.hbond, config.weights.rama,
                     config.weights.omega, config.weights.thioether_dihedral, config.weights.disulfide};
-    core.compute_cyc = config.weights.cyc != 0.0;
+    core.compute_cyc = model.has_cyclization && config.weights.cyc != 0.0;
     core.compute_rep = config.weights.rep != 0.0;
     core.compute_hbond = *config.weights.hbond != 0.0 && *config.criteria.hbond_count > 0;
     core.compute_rama = config.weights.rama != 0.0;
@@ -748,7 +753,7 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.schedule.thioether_chi_threshold.resize(static_cast<std::size_t>(config.steps));
     core.schedule.ramp.resize(static_cast<std::size_t>(config.steps));
     core.schedule.temp.resize(static_cast<std::size_t>(config.steps));
-    double t0 = optional_or(config.schedule.t0, config.weights.cyc * config.schedule.t0_coeff_cyc +
+    double t0 = optional_or(config.schedule.t0, cyc_weight * config.schedule.t0_coeff_cyc +
                                                     config.weights.rep * config.schedule.t0_coeff_rep * model.n_res +
                                                     *config.weights.hbond * config.schedule.t0_coeff_hbond +
                                                     config.weights.rama * config.schedule.t0_coeff_rama * model.n_res);

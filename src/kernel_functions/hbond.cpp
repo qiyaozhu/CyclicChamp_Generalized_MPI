@@ -66,13 +66,14 @@ double polynomial_AHD(double x, const HbondPacked& hb, double ramp)
     return hb.fmax;
 }
 
-std::pair<double, int> hbond_bonus(const std::vector<std::array<int, 2>>& hbonds, int n, double penalty, double reward)
+std::pair<double, int> hbond_bonus(const std::vector<std::array<int, 2>>& hbonds, int n, bool cyclic,
+                                   double penalty, double reward)
 {
     if (hbonds.empty()) return {0.0, 0};
     double score = 0.0;
     for (auto hb : hbonds) {
         int hd = std::abs(hb[0] - hb[1]);
-        hd = std::min(hd, n - hd);
+        if (cyclic) hd = std::min(hd, n - hd);
         score -= reward * std::log(static_cast<double>(std::max(hd - 2, 1)));
     }
     std::vector<int> flat;
@@ -83,6 +84,7 @@ std::pair<double, int> hbond_bonus(const std::vector<std::array<int, 2>>& hbonds
     std::sort(flat.begin(), flat.end());
     int max_sep = 0;
     for (std::size_t i = 0; i < flat.size(); ++i) {
+        if (!cyclic && i + 1 == flat.size()) break;
         const int next = (i + 1 < flat.size()) ? flat[i + 1] : flat[0] + n;
         max_sep = std::max(max_sep, next - flat[i]);
     }
@@ -149,7 +151,7 @@ std::array<double, 3> E_hbond(const std::vector<Vec3>& coordinates, const Runtim
             }
         }
     }
-    auto [bonus, os] = hbond_bonus(hbonds, hb.ring_size, hb.penalty, hb.reward);
+    auto [bonus, os] = hbond_bonus(hbonds, hb.ring_size, hb.cyclic, hb.penalty, hb.reward);
     oversat = os;
     energy += bonus;
     return {energy, static_cast<double>(count), static_cast<double>(oversat)};

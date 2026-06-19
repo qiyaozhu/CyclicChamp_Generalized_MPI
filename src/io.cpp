@@ -140,8 +140,10 @@ void write_pdb(const std::vector<Vec3>& coordinates, const Model& model, const f
                       model.element[static_cast<std::size_t>(a)].c_str(), " ");
         out << line << '\n';
     }
-    out << "CONECT" << std::setw(5) << model.cyclization_conect[0] + 1
-        << std::setw(5) << model.cyclization_conect[1] + 1 << '\n';
+    if (model.has_cyclization && model.cyclization_conect[0] >= 0 && model.cyclization_conect[1] >= 0) {
+        out << "CONECT" << std::setw(5) << model.cyclization_conect[0] + 1
+            << std::setw(5) << model.cyclization_conect[1] + 1 << '\n';
+    }
     out << "ENDMDL\n";
 }
 

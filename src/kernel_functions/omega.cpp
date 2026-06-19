@@ -22,6 +22,7 @@ double omega_score_state(const State& state, const Runtime& core, const std::vec
 {
     double score = 0.0;
     for (int r = 0; r < core.n_res; ++r) {
+        if (!core.has_cyclization && r == 0) continue;
         double phi = state.phi[static_cast<std::size_t>(r)];
         double psi = state.psi[static_cast<std::size_t>(r)];
         double omega = omega_for_scoring(state, core, coordinates, r);

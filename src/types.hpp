@@ -203,6 +203,7 @@ struct Model {
     std::vector<unsigned char> is_d;
     std::vector<unsigned char> is_nsub;
     int n_res = 0;
+    bool has_cyclization = true;
     bool is_thioether = false;
     int thioether_res = -1;
     std::vector<std::array<int, 2>> disulfides_1based;
@@ -270,6 +271,7 @@ struct RepulsionPacked {
 
 struct HbondPacked {
     int ring_size = 0;
+    bool cyclic = true;
     double penalty = 0.0;
     double reward = 0.0;
     double WH = 1.41;
@@ -344,6 +346,7 @@ struct Runtime {
     int n_res = 0;
     int n_atoms = 0;
     std::vector<std::string> sequence;
+    bool has_cyclization = true;
     bool is_thioether = false;
     int thioether_res = -1;
     std::vector<int> N, H, CA, HA, HA1, HA2, C, O, OXT, CB, CN, SG, CG, CD;

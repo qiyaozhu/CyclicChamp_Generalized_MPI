@@ -29,14 +29,19 @@ void attach_two_alpha_h(std::vector<Vec3>& coordinates, const Runtime& core, int
     }
 }
 
-void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& state, const Runtime& core)
+void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& state, const Runtime& core,
+                               const Vec3* linear_cprev)
 {
     for (int r = 0; r < core.n_res; ++r) {
         const Vec3 N = coordinates[static_cast<std::size_t>(core.N[r])];
         const Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
         const Vec3 C = coordinates[static_cast<std::size_t>(core.C[r])];
         Vec3 Cprev;
-        if (r == 0) Cprev = core.is_thioether ? coordinates[static_cast<std::size_t>(core.linker_CO)] : coordinates[static_cast<std::size_t>(core.C[core.n_res - 1])];
+        if (r == 0) {
+            if (core.is_thioether) Cprev = coordinates[static_cast<std::size_t>(core.linker_CO)];
+            else if (core.has_cyclization) Cprev = coordinates[static_cast<std::size_t>(core.C[core.n_res - 1])];
+            else Cprev = linear_cprev ? *linear_cprev : N - Vec3{core.geom.CN[0], 0.0, 0.0};
+        }
         else Cprev = coordinates[static_cast<std::size_t>(core.C[r - 1])];
 
         if (r < core.n_res - 1) {
@@ -49,10 +54,13 @@ void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& stat
             coordinates[static_cast<std::size_t>(core.OXT[r])] =
                 kinematic_chain(coordinates[static_cast<std::size_t>(core.O[r])], CA, C,
                                 core.geom.CO[r], core.geom.CaCO[r], core.geom.OCaCOXT[r]);
-        } else {
+        } else if (core.has_cyclization) {
             const Vec3 Nnext = coordinates[static_cast<std::size_t>(core.N[0])];
             coordinates[static_cast<std::size_t>(core.O[r])] =
                 kinematic_chain(Nnext, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+        } else {
+            coordinates[static_cast<std::size_t>(core.O[r])] =
+                kinematic_chain(N, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
         }
 
         if (core.has_H[static_cast<std::size_t>(r)] && core.H[r] >= 0) {
@@ -200,6 +208,8 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(c
         next_N = N;
     }
 
+    Vec3 linear_cprev;
+    const Vec3* linear_cprev_ptr = nullptr;
     if (core.is_thioether) {
         // Thioether closure uses the virtual linker atoms needed by the
         // thioether score and coordinate output.
@@ -214,7 +224,7 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(c
         coordinates[static_cast<std::size_t>(core.linker_CO)] = CO;
         coordinates[static_cast<std::size_t>(core.linker_CP2)] = CP2;
         geom.virtual_S = virtual_S;
-    } else {
+    } else if (core.has_cyclization) {
         // Amide closure compares the actual termini to virtual atoms generated
         // from the opposite half of the middle-root chain.
         const Vec3 virtual_Cprev = coordinates[static_cast<std::size_t>(core.N[0])] - mat_col(next_frame, 0) * core.geom.CN[0];
@@ -228,9 +238,12 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(c
                    soft_square(norm(virtual_CA - coordinates[static_cast<std::size_t>(core.CA[0])]));
         geom.virtual_N = virtual_N;
         geom.virtual_CA = virtual_CA;
+    } else {
+        linear_cprev = coordinates[static_cast<std::size_t>(core.N[0])] - mat_col(next_frame, 0) * core.geom.CN[0];
+        linear_cprev_ptr = &linear_cprev;
     }
 
-    attach_nonmainchain_atoms(coordinates, state, core);
+    attach_nonmainchain_atoms(coordinates, state, core, linear_cprev_ptr);
     if (core.is_thioether) attach_thioether_linker(coordinates, state, core, geom);
     return {std::move(coordinates), geom};
 }

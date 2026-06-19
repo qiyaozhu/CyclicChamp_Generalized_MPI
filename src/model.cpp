@@ -392,7 +392,9 @@ Model build_model(const Config& config, const fs::path& asset_dir)
     model.is_nsub = resolved.is_nsub;
     model.n_res = static_cast<int>(model.sequence.size());
     require(model.n_res >= 4, "At least four residues are required");
-    model.is_thioether = upper(config.cyclization_type) == "THIOETHER";
+    const std::string cyclization = upper(config.cyclization_type);
+    model.has_cyclization = cyclization != "NONE" && cyclization != "LINEAR";
+    model.is_thioether = cyclization == "THIOETHER";
     model.disulfides_1based = config.disulfides;
 
     if (model.is_thioether) {
@@ -459,7 +461,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
 
     model.n_atoms = static_cast<int>(model.atoms.size());
     if (model.is_thioether) model.cyclization_conect = {model.linker_cp2, model.idx[model.thioether_res].SG};
-    else model.cyclization_conect = {model.idx.back().C, model.idx.front().N};
+    else if (model.has_cyclization) model.cyclization_conect = {model.idx.back().C, model.idx.front().N};
 
     const auto props = load_atom_properties(asset_dir);
     for (int a = 0; a < model.n_atoms; ++a) {
@@ -499,7 +501,8 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         add_bond(adj, model.linker_cp2, model.idx[model.thioether_res].SG);
         for (int r = 0; r < model.n_res - 1; ++r) add_bond(adj, model.idx[r].C, model.idx[r + 1].N);
     } else {
-        for (int r = 0; r < model.n_res; ++r) add_bond(adj, model.idx[r].C, model.idx[(r + 1) % model.n_res].N);
+        for (int r = 0; r < model.n_res - 1; ++r) add_bond(adj, model.idx[r].C, model.idx[r + 1].N);
+        if (model.has_cyclization) add_bond(adj, model.idx.back().C, model.idx.front().N);
     }
     model.distances = all_pairs_distances(adj);
     return model;

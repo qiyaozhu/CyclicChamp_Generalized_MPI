@@ -1,6 +1,6 @@
 # CyclicChamp MPI C++ Sampler
 
-C++20/MPI cyclic peptide backbone sampler.
+C++20/MPI cyclic or linear peptide backbone sampler.
 The v1 executable distributes independent trajectories across MPI ranks with
 rank-independent trajectory seeds.
 
@@ -46,7 +46,7 @@ The CLI options `--outdir`, `--seed`, `--num-trajectories`, `--steps`, and
 | `d_positions` | `[]` | 1-based D-residue positions. May be one integer or an array. |
 | `n_methyl_positions` | `[]` | 1-based N-methyl positions. Use `SAR` directly for N-methyl glycine. |
 | `backbone_fallback` | `{}` | Mapping for noncanonical residues to canonical backbone templates, for example `{"BMT":"THR","LMA":"ALA"}`. |
-| `cyclization.type` | `"amide"` | `"amide"` or `"thioether"`. |
+| `cyclization.type` | `"amide"` | `"amide"`, `"thioether"`, or `"none"`. `"linear"` is accepted as an alias for `"none"`. |
 | `cyclization.thioether_res` | `null` | 1-based thioether cysteine position. If omitted for thioether, defaults to the C-terminal residue. v1 requires the C-terminal residue to be `CYS`/`DCYS`. |
 | `disulfides` | `[]` | Array of 1-based residue pairs, for example `[[2,7]]`. |
 
@@ -82,7 +82,7 @@ only to `total`.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `weights.cyc` | `10.0` | Cyclization closure weight. Set to `0` to disable closure scoring/criteria. |
+| `weights.cyc` | `10.0` | Cyclization closure weight. Ignored when `cyclization.type` is `"none"`. Set to `0` to disable closure scoring/criteria for cyclic runs. |
 | `weights.rep` | `0.55` | Repulsive energy weight. Set to `0` to disable repulsion scoring/criteria. |
 | `weights.hbond` | `null` | Runtime default: `5.0` with disulfides, `15.0` for thioether, otherwise `10.0`. Set to `0` to disable hbond scoring and force `criteria.hbond_count = 0`. |
 | `weights.rama` | `0.2` | RamaPrePro energy weight. Set to `0` to disable Rama scoring/criteria. |
@@ -123,7 +123,7 @@ candidate. Disabled score weights relax their matching criteria automatically.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `criteria.cyc` | `1.0` | Maximum raw closure score. |
+| `criteria.cyc` | `1.0` | Maximum raw closure score. Ignored when `cyclization.type` is `"none"`. |
 | `criteria.rep_factor` | `4.0` | Maximum raw repulsion is `rep_factor * n_res`. |
 | `criteria.rama_factor` | `4.0` | Maximum raw Rama score is `rama_factor * n_res`. |
 | `criteria.hbond_count` | `null` | Runtime default: `max(round(num_donor_h / 3) - num_disulfides, 0)`. If hbond weight is `0`, this becomes `0`. |

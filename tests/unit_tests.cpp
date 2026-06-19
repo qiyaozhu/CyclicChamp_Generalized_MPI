@@ -301,6 +301,52 @@ void test_model(const fs::path& asset_dir)
           "topology distance");
 }
 
+void test_no_cyclization_mode(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["GLY", "ALA", "ALA", "GLY", "PRO", "GLY"],
+      "cyclization": {"type": "none"},
+      "write_pdb": true,
+      "num_trajectories": 1,
+      "steps": 1
+    })json");
+    cc::validate_config(cfg);
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    check(!model.has_cyclization, "none cyclization should disable model closure");
+    check(!model.is_thioether, "none cyclization should not be thioether");
+    check(model.cyclization_conect[0] < 0 && model.cyclization_conect[1] < 0, "linear model should not have closure CONECT");
+    check(model.distances[static_cast<std::size_t>(model.idx.back().C)]
+                         [static_cast<std::size_t>(model.idx.front().N)] != 1,
+          "linear topology should not connect C terminus to N terminus");
+    check(model.distances[static_cast<std::size_t>(model.idx[0].C)]
+                         [static_cast<std::size_t>(model.idx[1].N)] == 1,
+          "linear topology should keep internal peptide bonds");
+
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    check(!core.has_cyclization, "none cyclization should disable runtime closure");
+    check(!core.compute_cyc, "none cyclization should disable closure scoring");
+    check(core.weights[0] == 0.0, "none cyclization should zero effective closure weight");
+
+    cc::State state = fixed_coordinate_test_state(core);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    check(std::abs(geom.cyc) < 1e-14, "linear coordinate builder should not compute closure score");
+    check(static_cast<int>(coordinates.size()) == model.n_atoms, "linear coordinate count");
+    for (const cc::Vec3& xyz : coordinates) {
+        check(std::isfinite(xyz.x) && std::isfinite(xyz.y) && std::isfinite(xyz.z),
+              "linear coordinates should be finite");
+    }
+
+    const fs::path pdb_path = fs::temp_directory_path() / "cyclicchamp_linear_unit.pdb";
+    cc::write_pdb(coordinates, model, pdb_path);
+    std::ifstream in(pdb_path);
+    check(static_cast<bool>(in), "linear PDB should be readable");
+    std::string pdb;
+    std::string line;
+    while (std::getline(in, line)) pdb += line + '\n';
+    fs::remove(pdb_path);
+    check(pdb.find("CONECT") == std::string::npos, "linear PDB should not write cyclization CONECT");
+}
+
 void test_public_residue_resolution(const fs::path& asset_dir)
 {
     cc::Config cfg = cc::parse_config_json(R"json({
@@ -615,6 +661,7 @@ int main(int argc, char** argv)
         test_seed();
         test_config_defaults();
         test_model(asset_dir);
+        test_no_cyclization_mode(asset_dir);
         test_public_residue_resolution(asset_dir);
         test_cyclosporine_rama_metadata(asset_dir);
         test_rama_by_residue_sum(asset_dir);

@@ -232,7 +232,8 @@ void validate_config(const Config& config)
     require(config.num_trajectories >= 1, "config.num_trajectories must be positive");
     require(config.steps >= 1, "config.steps must be positive");
     const std::string cyclization = upper(config.cyclization_type);
-    require(cyclization == "AMIDE" || cyclization == "THIOETHER", "cyclization.type must be amide or thioether");
+    require(cyclization == "AMIDE" || cyclization == "THIOETHER" || cyclization == "NONE" || cyclization == "LINEAR",
+            "cyclization.type must be amide, thioether, none, or linear");
     require(config.schedule.phi_psi_k0 >= 0.0 && config.schedule.omega_k0 >= 0.0 &&
                 config.schedule.omega_nsub_k0 >= 0.0,
             "schedule move radii must be nonnegative");
