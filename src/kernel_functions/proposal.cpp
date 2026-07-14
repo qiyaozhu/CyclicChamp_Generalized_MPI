@@ -3,11 +3,59 @@
 
 #include "rama.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
+#include <string>
 
 namespace cc {
 
 namespace {
+const Vec3& native_coord(const NativeReference& native_ref, int atom_index, const std::string& label)
+{
+    if (!native_ref.enabled) throw Error("Native reference is required for perturbation trajectories");
+    if (atom_index < 0 || static_cast<std::size_t>(atom_index) >= native_ref.has_model_coordinate.size() ||
+        !native_ref.has_model_coordinate[static_cast<std::size_t>(atom_index)]) {
+        throw Error("Native PDB is missing atom needed for torsion extraction: " + label);
+    }
+    return native_ref.model_coordinates[static_cast<std::size_t>(atom_index)];
+}
+
+std::array<double, 2> nearest_allowed_rama(double phi, double psi, const Runtime& core, int r)
+{
+    const auto& ii = core.rama.allowed_i[static_cast<std::size_t>(r)];
+    const auto& jj = core.rama.allowed_j[static_cast<std::size_t>(r)];
+    require(!ii.empty(), "Rama map has no allowed bins for residue " + std::to_string(r + 1));
+    double best_dist = std::numeric_limits<double>::infinity();
+    std::array<double, 2> best{core.rama.phi_grid[static_cast<std::size_t>(r * 36 + ii.front())],
+                               core.rama.psi_grid[static_cast<std::size_t>(r * 36 + jj.front())]};
+    for (std::size_t k = 0; k < ii.size(); ++k) {
+        const double cand_phi = core.rama.phi_grid[static_cast<std::size_t>(r * 36 + ii[k])];
+        const double cand_psi = core.rama.psi_grid[static_cast<std::size_t>(r * 36 + jj[k])];
+        const double dphi = wrap_angle(cand_phi - phi);
+        const double dpsi = wrap_angle(cand_psi - psi);
+        const double dist = dphi * dphi + dpsi * dpsi;
+        if (dist < best_dist) {
+            best_dist = dist;
+            best = {cand_phi, cand_psi};
+        }
+    }
+    return best;
+}
+
+void project_rama_if_needed(State& state, const Runtime& core, int r)
+{
+    double& phi = state.phi[static_cast<std::size_t>(r)];
+    double& psi = state.psi[static_cast<std::size_t>(r)];
+    phi = wrap_angle(phi);
+    psi = wrap_angle(psi);
+    if (rama_allowed(phi, psi, core, r)) return;
+    const auto nearest = nearest_allowed_rama(phi, psi, core, r);
+    phi = nearest[0];
+    psi = nearest[1];
+}
+
 State wrap_state(State state)
 {
     for (double& x : state.phi) x = wrap_angle(x);
@@ -17,6 +65,30 @@ State wrap_state(State state)
     return state;
 }
 } // namespace
+
+OmegaClamp clamp_omega_to_allowed(double omega, bool is_nsub, bool is_pro)
+{
+    const double bound = deg2rad(is_nsub ? 20.0 : 5.0);
+    const std::array<double, 2> targets{0.0, kPi};
+    const int n_targets = (is_nsub || is_pro) ? 2 : 1;
+    OmegaClamp best;
+    best.bound = bound;
+    double best_excess = std::numeric_limits<double>::infinity();
+    double best_abs_delta = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < n_targets; ++i) {
+        const double target = targets[static_cast<std::size_t>(i == 0 && n_targets == 1 ? 1 : i)];
+        const double delta = wrap_angle(omega - target);
+        const double abs_delta = std::abs(delta);
+        const double excess = std::max(0.0, abs_delta - bound);
+        if (excess < best_excess || (excess == best_excess && abs_delta < best_abs_delta)) {
+            best_excess = excess;
+            best_abs_delta = abs_delta;
+            best.target = target;
+            best.omega = wrap_angle(target + std::clamp(delta, -bound, bound));
+        }
+    }
+    return best;
+}
 
 State initialize_state(const Runtime& core, Rng& rng)
 {
@@ -54,6 +126,121 @@ State initialize_state(const Runtime& core, Rng& rng)
     if (core.is_thioether) {
         state.thioether_chi.resize(4);
         for (double& x : state.thioether_chi) x = rng.uniform() * kTwoPi - kPi;
+    }
+    return wrap_state(std::move(state));
+}
+
+State native_state_from_reference(const NativeReference& native_ref, const Runtime& core)
+{
+    State state;
+    state.phi.assign(static_cast<std::size_t>(core.n_res), 0.0);
+    state.psi.assign(static_cast<std::size_t>(core.n_res), 0.0);
+    state.omega.assign(static_cast<std::size_t>(core.n_res), 0.0);
+    state.omega_target.assign(static_cast<std::size_t>(core.n_res), 0.0);
+    state.omega_bound.assign(static_cast<std::size_t>(core.n_res), 0.0);
+
+    for (int r = 0; r < core.n_res; ++r) {
+        const int prev = r == 0 ? core.n_res - 1 : r - 1;
+        const int next = r == core.n_res - 1 ? 0 : r + 1;
+        const Vec3& N = native_coord(native_ref, core.N[r], "N" + std::to_string(r + 1));
+        const Vec3& CA = native_coord(native_ref, core.CA[r], "CA" + std::to_string(r + 1));
+        const Vec3& C = native_coord(native_ref, core.C[r], "C" + std::to_string(r + 1));
+
+        if (r > 0) {
+            const Vec3& Cprev = native_coord(native_ref, core.C[prev], "C" + std::to_string(prev + 1));
+            state.phi[static_cast<std::size_t>(r)] = wrap_angle(-torsion(Cprev, N, CA, C));
+        } else if (core.is_thioether) {
+            const Vec3& CO = native_coord(native_ref, core.linker_CO, "linker CO");
+            state.phi[0] = wrap_angle(-torsion(CO, N, CA, C));
+        } else if (core.has_cyclization) {
+            const Vec3& Cprev = native_coord(native_ref, core.C[prev], "C" + std::to_string(prev + 1));
+            state.phi[0] = wrap_angle(-torsion(Cprev, N, CA, C));
+        }
+
+        if (r < core.n_res - 1) {
+            const Vec3& Nnext = native_coord(native_ref, core.N[next], "N" + std::to_string(next + 1));
+            state.psi[static_cast<std::size_t>(r)] = wrap_angle(-torsion(N, CA, C, Nnext));
+        } else if (!core.is_thioether && core.has_cyclization) {
+            const Vec3& Nnext = native_coord(native_ref, core.N[0], "N1");
+            state.psi[static_cast<std::size_t>(r)] = wrap_angle(-torsion(N, CA, C, Nnext));
+        }
+    }
+
+    for (int r = 0; r < core.n_res; ++r) {
+        double omega = kPi;
+        if (r == 0) {
+            if (core.is_thioether) {
+                const Vec3& CP2 = native_coord(native_ref, core.linker_CP2, "linker CP2");
+                const Vec3& CO = native_coord(native_ref, core.linker_CO, "linker CO");
+                const Vec3& N = native_coord(native_ref, core.N[0], "N1");
+                const Vec3& CA = native_coord(native_ref, core.CA[0], "CA1");
+                omega = wrap_angle(-torsion(CP2, CO, N, CA));
+            } else if (core.has_cyclization) {
+                const int last = core.n_res - 1;
+                omega = wrap_angle(-torsion(native_coord(native_ref, core.CA[last], "CA" + std::to_string(last + 1)),
+                                            native_coord(native_ref, core.C[last], "C" + std::to_string(last + 1)),
+                                            native_coord(native_ref, core.N[0], "N1"),
+                                            native_coord(native_ref, core.CA[0], "CA1")));
+            }
+        } else {
+            omega = wrap_angle(-torsion(native_coord(native_ref, core.CA[r - 1], "CA" + std::to_string(r)),
+                                        native_coord(native_ref, core.C[r - 1], "C" + std::to_string(r)),
+                                        native_coord(native_ref, core.N[r], "N" + std::to_string(r + 1)),
+                                        native_coord(native_ref, core.CA[r], "CA" + std::to_string(r + 1))));
+        }
+        const bool is_nsub = core.is_nsub[static_cast<std::size_t>(r)] != 0;
+        const bool is_pro = core.is_pro[static_cast<std::size_t>(r)] != 0;
+        const OmegaClamp clamped = clamp_omega_to_allowed(omega, is_nsub, is_pro);
+        state.omega[static_cast<std::size_t>(r)] = clamped.omega;
+        state.omega_target[static_cast<std::size_t>(r)] = clamped.target;
+        state.omega_bound[static_cast<std::size_t>(r)] = clamped.bound;
+    }
+
+    if (core.is_thioether) {
+        const int r = core.thioether_res;
+        const Vec3& N1 = native_coord(native_ref, core.N[0], "N1");
+        const Vec3& CO = native_coord(native_ref, core.linker_CO, "linker CO");
+        const Vec3& CP2 = native_coord(native_ref, core.linker_CP2, "linker CP2");
+        const Vec3& SG = native_coord(native_ref, core.SG[r], "thioether SG");
+        const Vec3& CB = native_coord(native_ref, core.CB[r], "thioether CB");
+        const Vec3& CA = native_coord(native_ref, core.CA[r], "thioether CA");
+        state.thioether_chi = {
+            wrap_angle(torsion(SG, CP2, CO, N1, true)),
+            wrap_angle(torsion(N1, CA, CB, SG)),
+            wrap_angle(torsion(CA, CB, SG, CP2)),
+            wrap_angle(torsion(CB, SG, CP2, CO))
+        };
+    }
+
+    for (int r = 0; r < core.n_res; ++r) project_rama_if_needed(state, core, r);
+    return wrap_state(std::move(state));
+}
+
+State initialize_perturbed_state(const State& native_state, const Runtime& core, double perturb_deg, Rng& rng)
+{
+    State state = native_state;
+    const double radius = deg2rad(perturb_deg);
+    for (int r = 0; r < core.n_res; ++r) {
+        project_rama_if_needed(state, core, r);
+        const double base_phi = state.phi[static_cast<std::size_t>(r)];
+        const double base_psi = state.psi[static_cast<std::size_t>(r)];
+        bool accepted = false;
+        for (int tries = 0; tries < 100; ++tries) {
+            const double dphi = (2.0 * rng.uniform() - 1.0) * radius;
+            const double dpsi = (2.0 * rng.uniform() - 1.0) * radius;
+            const double phi = wrap_angle(base_phi + dphi);
+            const double psi = wrap_angle(base_psi + dpsi);
+            if (rama_allowed(phi, psi, core, r)) {
+                state.phi[static_cast<std::size_t>(r)] = phi;
+                state.psi[static_cast<std::size_t>(r)] = psi;
+                accepted = true;
+                break;
+            }
+        }
+        if (!accepted) {
+            state.phi[static_cast<std::size_t>(r)] = base_phi;
+            state.psi[static_cast<std::size_t>(r)] = base_psi;
+        }
     }
     return wrap_state(std::move(state));
 }

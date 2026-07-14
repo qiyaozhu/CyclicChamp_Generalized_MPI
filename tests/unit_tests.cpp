@@ -1,10 +1,14 @@
 #include "cyclicchamp.hpp"
+#include "kernel_functions/proposal.hpp"
+#include "kernel_functions/rama.hpp"
+#include "scoring.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -37,38 +41,38 @@ cc::Vec3 add(const cc::Vec3& a, const cc::Vec3& b) { return {a.x + b.x, a.y + b.
 cc::Vec3 sub(const cc::Vec3& a, const cc::Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 cc::Vec3 mul(const cc::Vec3& a, double s) { return {a.x * s, a.y * s, a.z * s}; }
 
-double dot(const cc::Vec3& a, const cc::Vec3& b)
+double dot_test(const cc::Vec3& a, const cc::Vec3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-cc::Vec3 cross(const cc::Vec3& a, const cc::Vec3& b)
+cc::Vec3 cross_test(const cc::Vec3& a, const cc::Vec3& b)
 {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
-double norm(const cc::Vec3& a)
+double norm_test(const cc::Vec3& a)
 {
-    return std::sqrt(dot(a, a));
+    return std::sqrt(dot_test(a, a));
 }
 
-cc::Vec3 normalized(const cc::Vec3& a)
+cc::Vec3 normalized_test(const cc::Vec3& a)
 {
-    const double n = norm(a);
+    const double n = norm_test(a);
     if (n == 0.0) return {};
     return mul(a, 1.0 / n);
 }
 
 double distance(const cc::Vec3& a, const cc::Vec3& b)
 {
-    return norm(sub(a, b));
+    return norm_test(sub(a, b));
 }
 
 double angle3(const cc::Vec3& a, const cc::Vec3& b, const cc::Vec3& c)
 {
-    const cc::Vec3 u = normalized(sub(a, b));
-    const cc::Vec3 v = normalized(sub(c, b));
-    const double x = std::max(-1.0, std::min(1.0, dot(u, v)));
+    const cc::Vec3 u = normalized_test(sub(a, b));
+    const cc::Vec3 v = normalized_test(sub(c, b));
+    const double x = std::max(-1.0, std::min(1.0, dot_test(u, v)));
     return std::acos(x);
 }
 
@@ -77,10 +81,10 @@ double torsion4(const cc::Vec3& p1, const cc::Vec3& p2, const cc::Vec3& p3, cons
     const cc::Vec3 b1 = sub(p2, p1);
     const cc::Vec3 b2 = sub(p3, p2);
     const cc::Vec3 b3 = sub(p4, p3);
-    const cc::Vec3 n1 = normalized(cross(b1, b2));
-    const cc::Vec3 n2 = normalized(cross(b2, b3));
-    const cc::Vec3 m = cross(n1, normalized(b2));
-    return std::atan2(dot(m, n2), dot(n1, n2));
+    const cc::Vec3 n1 = normalized_test(cross_test(b1, b2));
+    const cc::Vec3 n2 = normalized_test(cross_test(b2, b3));
+    const cc::Vec3 m = cross_test(n1, normalized_test(b2));
+    return std::atan2(dot_test(m, n2), dot_test(n1, n2));
 }
 
 double deg2rad_test(double degrees)
@@ -139,7 +143,7 @@ cc::Vec3 mat_col_test(const cc::Mat3& a, int c)
 
 cc::Vec3 mat_transpose_vec_test(const cc::Mat3& a, const cc::Vec3& v)
 {
-    return {dot(mat_col_test(a, 0), v), dot(mat_col_test(a, 1), v), dot(mat_col_test(a, 2), v)};
+    return {dot_test(mat_col_test(a, 0), v), dot_test(mat_col_test(a, 1), v), dot_test(mat_col_test(a, 2), v)};
 }
 
 void check_close(double actual, double expected, double tol, const std::string& message)
@@ -204,7 +208,7 @@ LegacyBackbone build_legacy_amide_backbone(const cc::State& state, const cc::Run
     const cc::Vec3 virtual_N = add(Cn, mul(mat_col_test(vrot, 0), core.geom.CN[core.n_res - 1]));
     vrot = mat_mul_test(vrot, core.T_CNCa[0]);
     const cc::Vec3 virtual_CA = add(virtual_N, mul(mat_col_test(vrot, 0), core.geom.NCa[0]));
-    out.geom.cyc = soft_square_test(norm(Cn)) +
+    out.geom.cyc = soft_square_test(norm_test(Cn)) +
                    soft_square_test(distance(virtual_N, out.coordinates[static_cast<std::size_t>(core.N[0])])) +
                    soft_square_test(distance(virtual_CA, out.coordinates[static_cast<std::size_t>(core.CA[0])]));
     out.geom.virtual_N = virtual_N;
@@ -246,8 +250,11 @@ void test_seed()
     const auto a = cc::derive_trajectory_seed(1234, 1);
     const auto b = cc::derive_trajectory_seed(1234, 2);
     const auto c = cc::derive_trajectory_seed(1234, 1);
+    const auto d = cc::derive_stream_trajectory_seed(1234, 1, 1);
     check(a != b, "trajectory seeds must differ");
     check(a == c, "trajectory seeds must be deterministic");
+    check(a != d, "stream trajectory seeds must differ from energy seeds");
+    check(d == cc::derive_stream_trajectory_seed(1234, 1, 1), "stream trajectory seeds must be deterministic");
 }
 
 void test_config_defaults()
@@ -257,10 +264,22 @@ void test_config_defaults()
     check(cfg.num_trajectories == 10, "default trajectories");
     check(std::abs(cfg.weights.rama - 0.2) < 1e-14, "default Rama weight");
     check(std::abs(cfg.weights.disulfide - 12.0) < 1e-14, "default disulfide weight");
-    check(std::abs(cfg.schedule.phi_psi_k0 - 0.4) < 1e-14, "default phi/psi proposal radius");
+    check(std::abs(cfg.schedule.phi_psi_k0 - deg2rad_test(20.0)) < 1e-14, "default phi/psi proposal radius");
+    check(std::abs(cfg.schedule.omega_k0 - deg2rad_test(3.0)) < 1e-14, "default omega proposal radius");
+    check(std::abs(cfg.schedule.omega_nsub_k0 - deg2rad_test(5.0)) < 1e-14,
+          "default N-sub omega proposal radius");
     check(std::abs(cfg.rama_cutoff - 12.0) < 1e-14, "default Rama cutoff");
     check(std::abs(cfg.rama_cutoff_methyl - 4.0) < 1e-14, "default N-methyl Rama cutoff");
     check(cfg.criteria.disulfide.has_value(), "criteria disulfide default");
+    check(!cfg.perturbation.enabled, "perturbation disabled by default");
+    check(!cfg.perturbation.num_trajectories, "perturbation trajectory default follows energy trajectory count");
+    check(cfg.perturbation.steps == 10000, "default perturbation steps");
+    check(std::abs(cfg.perturbation.initial_torsion_perturb - 10.0) < 1e-14,
+          "default initial perturbation angle");
+    check(std::abs(cfg.perturbation.phi_psi_k0 - deg2rad_test(10.0)) < 1e-14,
+          "default perturbation phi/psi move radius");
+    check(std::abs(cfg.perturbation.rmsd_weight - 300.0) < 1e-14, "default RMSD perturbation weight");
+    check(std::abs(cfg.perturbation.rmsd_criteria - 1.0) < 1e-14, "default RMSD perturbation criterion");
 
     cc::Config custom = cc::parse_config_json(R"json({
       "rama_cutoff": 8,
@@ -268,6 +287,24 @@ void test_config_defaults()
     })json");
     check(std::abs(custom.rama_cutoff - 8.0) < 1e-14, "explicit Rama cutoff");
     check(std::abs(custom.rama_cutoff_methyl - 4.0) < 1e-14, "explicit N-methyl Rama cutoff");
+
+    cc::Config schedule_degrees = cc::parse_config_json(R"json({
+      "schedule": {
+        "phi_psi_k0": 10,
+        "omega_k0": 2,
+        "omega_nsub_k0": 4,
+        "thioether_chi_k0": 15
+      }
+    })json");
+    check(std::abs(schedule_degrees.schedule.phi_psi_k0 - deg2rad_test(10.0)) < 1e-14,
+          "schedule phi/psi move radius should parse as degrees");
+    check(std::abs(schedule_degrees.schedule.omega_k0 - deg2rad_test(2.0)) < 1e-14,
+          "schedule omega move radius should parse as degrees");
+    check(std::abs(schedule_degrees.schedule.omega_nsub_k0 - deg2rad_test(4.0)) < 1e-14,
+          "schedule N-sub omega move radius should parse as degrees");
+    check(schedule_degrees.schedule.thioether_chi_k0.has_value(), "schedule thioether chi radius parse");
+    check(std::abs(*schedule_degrees.schedule.thioether_chi_k0 - deg2rad_test(15.0)) < 1e-14,
+          "schedule thioether chi move radius should parse as degrees");
 
     auto expect_invalid = [](const char* text) {
         try {
@@ -281,6 +318,36 @@ void test_config_defaults()
     expect_invalid(R"json({"rama_cutoff": 13})json");
     expect_invalid(R"json({"rama_cutoff_methyl": 0})json");
     expect_invalid(R"json({"rama_cutoff_methyl": 13})json");
+
+    try {
+        cc::Config invalid = cc::parse_config_json(R"json({"perturbation": {"enabled": true}})json");
+        cc::validate_config(invalid);
+        check(false, "perturbation should require native_pdb");
+    } catch (const std::exception&) {
+    }
+
+    cc::Config perturb = cc::parse_config_json(R"json({
+      "native_pdb": "native.pdb",
+      "perturbation": {
+        "enabled": true,
+        "num_trajectories": 4,
+        "steps": 12,
+        "initial_torsion_perturb": 7.5,
+        "phi_psi_k0": 15,
+        "rmsd_weight": 55,
+        "rmsd_criteria": 0.8
+      }
+    })json");
+    cc::validate_config(perturb);
+    check(perturb.perturbation.enabled, "perturbation enabled parse");
+    check(perturb.perturbation.num_trajectories == 4, "perturbation trajectory parse");
+    check(perturb.perturbation.steps == 12, "perturbation steps parse");
+    check(std::abs(perturb.perturbation.initial_torsion_perturb - 7.5) < 1e-14,
+          "initial perturbation angle parse");
+    check(std::abs(perturb.perturbation.phi_psi_k0 - deg2rad_test(15.0)) < 1e-14,
+          "perturbation phi/psi move radius parse");
+    check(std::abs(perturb.perturbation.rmsd_weight - 55.0) < 1e-14, "perturbation RMSD weight parse");
+    check(std::abs(perturb.perturbation.rmsd_criteria - 0.8) < 1e-14, "perturbation RMSD criterion parse");
 }
 
 void test_model(const fs::path& asset_dir)
@@ -345,6 +412,110 @@ void test_no_cyclization_mode(const fs::path& asset_dir)
     while (std::getline(in, line)) pdb += line + '\n';
     fs::remove(pdb_path);
     check(pdb.find("CONECT") == std::string::npos, "linear PDB should not write cyclization CONECT");
+}
+
+void test_native_perturbation_initialization(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["GLY", "ALA", "PRO", "ALA", "GLY", "ALA"],
+      "cyclization": {"type": "none"},
+      "criteria": {"hbond_count": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 8,
+      "native_pdb": "unused.pdb"
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    cc::Rng rng(99);
+    cc::State state = cc::initialize_state(core, rng);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    (void)geom;
+
+    const fs::path pdb_path = fs::temp_directory_path() / "cyclicchamp_native_perturbation_unit.pdb";
+    cc::write_pdb(coordinates, model, pdb_path);
+    cfg.native_pdb = pdb_path.string();
+    cc::NativeReference native_ref = cc::build_native_reference(cfg, model);
+    fs::remove(pdb_path);
+
+    cc::State native_state = cc::native_state_from_reference(native_ref, core);
+    for (int r = 0; r < core.n_res; ++r) {
+        check(cc::rama_allowed(native_state.phi[static_cast<std::size_t>(r)],
+                               native_state.psi[static_cast<std::size_t>(r)], core, r),
+              "native perturbation state should be Rama-feasible");
+        if (r > 0) {
+            check_angle_close(native_state.phi[static_cast<std::size_t>(r)],
+                              state.phi[static_cast<std::size_t>(r)], 2e-3,
+                              "native internal phi extraction");
+            check_angle_close(native_state.omega[static_cast<std::size_t>(r)],
+                              state.omega[static_cast<std::size_t>(r)], 2e-3,
+                              "native internal omega extraction");
+        }
+        if (r < core.n_res - 1) {
+            check_angle_close(native_state.psi[static_cast<std::size_t>(r)],
+                              state.psi[static_cast<std::size_t>(r)], 2e-3,
+                              "native internal psi extraction");
+        }
+    }
+
+    cc::Rng perturb_rng(123);
+    cc::State perturbed = cc::initialize_perturbed_state(native_state, core, 10.0, perturb_rng);
+    for (int r = 0; r < core.n_res; ++r) {
+        check(cc::rama_allowed(perturbed.phi[static_cast<std::size_t>(r)],
+                               perturbed.psi[static_cast<std::size_t>(r)], core, r),
+              "perturbed native state should remain Rama-feasible");
+        check_angle_close(perturbed.omega[static_cast<std::size_t>(r)],
+                          native_state.omega[static_cast<std::size_t>(r)], 1e-14,
+                          "native omega should not be randomly perturbed");
+        check(std::abs(cc::wrap_angle(perturbed.phi[static_cast<std::size_t>(r)] -
+                                      native_state.phi[static_cast<std::size_t>(r)])) <= deg2rad_test(10.0) + 1e-14,
+              "phi perturbation should stay inside configured radius");
+        check(std::abs(cc::wrap_angle(perturbed.psi[static_cast<std::size_t>(r)] -
+                                      native_state.psi[static_cast<std::size_t>(r)])) <= deg2rad_test(10.0) + 1e-14,
+              "psi perturbation should stay inside configured radius");
+    }
+
+    const cc::OmegaClamp trans_clamp = cc::clamp_omega_to_allowed(deg2rad_test(160.0), false, false);
+    check_angle_close(trans_clamp.omega, cc::kPi - deg2rad_test(5.0), 1e-14, "ordinary omega should clamp to trans bound");
+    const cc::OmegaClamp nsub_clamp = cc::clamp_omega_to_allowed(deg2rad_test(30.0), true, false);
+    check_angle_close(nsub_clamp.omega, deg2rad_test(20.0), 1e-14, "N-methyl omega should clamp to nearest cis bound");
+}
+
+void test_perturbation_scoring_and_criteria(const fs::path& asset_dir)
+{
+    cc::Config cfg = cc::parse_config_json(R"json({
+      "sequence": ["GLY", "ALA", "PRO", "ALA", "GLY", "ALA"],
+      "cyclization": {"type": "none"},
+      "criteria": {"hbond_count": 0},
+      "weights": {"hbond": 0, "rama": 0},
+      "write_pdb": false,
+      "num_trajectories": 1,
+      "steps": 4,
+      "native_pdb": "native.pdb",
+      "perturbation": {"enabled": true, "rmsd_weight": 100}
+    })json");
+    cc::Model model = cc::build_model(cfg, asset_dir);
+    cc::Config energy_cfg = cfg;
+    cc::Runtime energy_core = cc::build_runtime(model, energy_cfg, asset_dir);
+    check_close(energy_core.schedule.t0, cfg.weights.rep * cfg.schedule.t0_coeff_rep * model.n_res, 1e-12,
+                "energy runtime t0 should not include RMSD contribution");
+    cc::Runtime core = cc::build_runtime(model, cfg, asset_dir);
+    const double expected_t0 = cfg.weights.rep * cfg.schedule.t0_coeff_rep * model.n_res;
+    check_close(core.schedule.t0, expected_t0, 1e-12,
+                "perturbation runtime t0 should not include RMSD contribution");
+    core.criteria.rep = std::numeric_limits<double>::infinity();
+    core.criteria.disulfide = std::numeric_limits<double>::infinity();
+    cc::Rng rng(321);
+    cc::State state = cc::initialize_state(core, rng);
+    auto [coordinates, geom] = cc::build_general_coordinates(state, core);
+    const double rmsd = 0.5;
+    cc::Scores scores = cc::score_perturbation_backbone(coordinates, state, geom, core, cfg.ramp0, rmsd,
+                                                        cfg.perturbation.rmsd_weight);
+    const double expected = core.weights[1] * scores.rep + core.weights[4] * scores.omega + 100.0 * rmsd;
+    check_close(scores.total, expected, 1e-9, "perturbation total should use rep, omega, and RMSD for linear peptides");
+    check(scores.rama == 0.0 && scores.hbond == 0.0, "perturbation scoring should not include Rama or hbond terms");
+    check(cc::satisfies_perturbation_criteria(scores, core, 1.0), "RMSD criteria should accept below threshold");
+    check(!cc::satisfies_perturbation_criteria(scores, core, 0.1), "RMSD criteria should reject above threshold");
 }
 
 void test_public_residue_resolution(const fs::path& asset_dir)
@@ -662,6 +833,8 @@ int main(int argc, char** argv)
         test_config_defaults();
         test_model(asset_dir);
         test_no_cyclization_mode(asset_dir);
+        test_native_perturbation_initialization(asset_dir);
+        test_perturbation_scoring_and_criteria(asset_dir);
         test_public_residue_resolution(asset_dir);
         test_cyclosporine_rama_metadata(asset_dir);
         test_rama_by_residue_sum(asset_dir);

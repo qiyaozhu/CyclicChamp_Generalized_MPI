@@ -16,7 +16,7 @@ ctest --test-dir build --output-on-failure
 
 ```bash
 mpirun -n 4 ./build/cyclicchamp_sampler \
-  --config configs/amide_example.json \
+  --config configs/gly_example.json \
   --assets assets/v1 \
   --outdir run_output \
   --seed 1234 \
@@ -30,6 +30,8 @@ Outputs:
 - `run_manifest.json`: reproducibility metadata
 - `SA000001_best.pdb` style files for successful trajectories when `write_pdb`
   is true
+- `RMSD000001_best.pdb` style files for successful perturbation trajectories
+  when `perturbation.enabled` and `write_pdb` are true
 
 ## Input JSON Options
 
@@ -63,6 +65,25 @@ The CLI options `--outdir`, `--seed`, `--num-trajectories`, `--steps`, and
 | `native_pdb` | `""` | Optional native/reference PDB for RMSD reporting. Empty string disables native RMSD. |
 | `asset_dir` | `"assets/v1"` | Runtime asset directory. The CLI flag is `--assets`. |
 
+### Native Perturbation RMSD Search
+
+If `perturbation.enabled` is true, the executable runs the normal energy
+trajectories and then an additional RMSD-focused trajectory set. This mode
+requires `native_pdb`. Initial states are made from native phi/psi torsions
+with bounded random perturbations; native omegas are clamped into the current
+allowed cis/trans ranges and are not randomly perturbed initially.
+All JSON angle settings in this section are in degrees.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `perturbation.enabled` | `false` | Enable the additional native-perturbation RMSD search. |
+| `perturbation.num_trajectories` | `null` | If omitted, uses `num_trajectories`. |
+| `perturbation.steps` | `10000` | SA steps per RMSD trajectory. CLI `--steps` only overrides the energy trajectory step count. |
+| `perturbation.initial_torsion_perturb` | `10` | Initial random perturbation range for phi/psi in degrees. Perturbed phi/psi must remain Rama-allowed. |
+| `perturbation.phi_psi_k0` | `10` | Initial phi/psi move radius in degrees for RMSD trajectories. |
+| `perturbation.rmsd_weight` | `300.0` | RMSD term weight in RMSD-mode total score. |
+| `perturbation.rmsd_criteria` | `1.0` | Maximum native RMSD in angstroms for RMSD-mode candidates. |
+
 ### Rama And Proposal Settings
 
 | Key | Default | Description |
@@ -78,7 +99,9 @@ asset tables. Rama score output/criteria are separate from allowed-bin cutoffs.
 ### Score Weights
 
 Score columns in `results.csv` are raw term values. These weights are applied
-only to `total`.
+only to `total`. The `mode` column is `energy` for standard trajectories and
+`rmsd` for native-perturbation trajectories. The `rmsd` column is the raw native
+RMSD term used by RMSD-mode scoring.
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -90,17 +113,24 @@ only to `total`.
 | `weights.thioether_dihedral` | `1.0` | Thioether dihedral potential weight. Used only for thioether cyclization. |
 | `weights.disulfide` | `12.0` | Disulfide geometry weight. Used only when `disulfides` is non-empty. Set to `0` to disable disulfide scoring/criteria. |
 
+Perturbation trajectories use `weights.cyc`, `weights.rep`, `weights.omega`,
+`weights.thioether_dihedral`, `weights.disulfide`, and
+`perturbation.rmsd_weight`. They do not include hbond or Rama terms in
+`total`.
+
 ### Annealing Schedule
+
+All JSON angle move radii in this section are in degrees.
 
 | Key | Default | Description |
 | --- | --- | --- |
 | `schedule.t0` | `null` | Runtime default: `weights.cyc*t0_coeff.cyc + weights.rep*t0_coeff.rep*n_res + weights.hbond*t0_coeff.hbond + weights.rama*t0_coeff.rama*n_res`. |
 | `schedule.c` | `60.0` | Temperature decay factor. |
 | `schedule.b` | `20.0` | Move-radius decay factor. |
-| `schedule.phi_psi_k0` | `0.4` | Initial phi/psi move radius. |
-| `schedule.omega_k0` | `0.05` | Initial omega proposal threshold. |
-| `schedule.omega_nsub_k0` | `0.1` | Initial omega threshold for N-substituted peptide bonds. |
-| `schedule.thioether_chi_k0` | `null` | Initial thioether chi move threshold. If omitted, uses `schedule.phi_psi_k0`. |
+| `schedule.phi_psi_k0` | `20` | Initial phi/psi move radius in degrees. |
+| `schedule.omega_k0` | `3` | Initial omega proposal threshold in degrees. |
+| `schedule.omega_nsub_k0` | `5` | Initial omega threshold in degrees for N-substituted peptide bonds. |
+| `schedule.thioether_chi_k0` | `null` | Initial thioether chi move threshold in degrees. If omitted, uses `schedule.phi_psi_k0`. |
 | `schedule.t0_coeff.cyc` | `2.0` | Coefficient for default `schedule.t0`. |
 | `schedule.t0_coeff.rep` | `5.0` | Coefficient for default `schedule.t0`. |
 | `schedule.t0_coeff.hbond` | `2.0` | Coefficient for default `schedule.t0`. |

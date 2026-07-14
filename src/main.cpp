@@ -1,5 +1,7 @@
 // MPI executable entry point: distribute trajectories, gather results, write outputs.
 #include "cyclicchamp.hpp"
+#include "kernel_functions/proposal.hpp"
+#include "utility.hpp"
 
 #include <mpi.h>
 
@@ -8,7 +10,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numeric>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -76,6 +80,23 @@ int parse_trajectory_id(const std::string& row)
     return std::stoi(row.substr(0, pos));
 }
 
+std::string parse_mode(const std::string& row)
+{
+    const auto first = row.find(',');
+    if (first == std::string::npos) return "";
+    const auto second = row.find(',', first + 1);
+    if (second == std::string::npos) return "";
+    return row.substr(first + 1, second - first - 1);
+}
+
+int mode_sort_key(const std::string& row)
+{
+    const std::string mode = parse_mode(row);
+    if (mode == "energy") return 0;
+    if (mode == "rmsd") return 1;
+    return 2;
+}
+
 std::vector<std::string> split_lines(const std::string& text)
 {
     std::vector<std::string> lines;
@@ -85,6 +106,19 @@ std::vector<std::string> split_lines(const std::string& text)
         if (!line.empty()) lines.push_back(line);
     }
     return lines;
+}
+
+cc::Config make_perturbation_runtime_config(const cc::Config& config)
+{
+    cc::Config out = config;
+    out.num_trajectories = config.perturbation.num_trajectories.value_or(config.num_trajectories);
+    out.steps = config.perturbation.steps;
+    out.schedule.phi_psi_k0 = config.perturbation.phi_psi_k0;
+    out.weights.hbond = 0.0;
+    out.weights.rama = 0.0;
+    out.criteria.hbond_count = 0;
+    out.criteria.rama_factor = std::numeric_limits<double>::infinity();
+    return out;
 }
 
 } // namespace
@@ -124,8 +158,17 @@ int main(int argc, char** argv)
         cc::validate_config(config);
 
         cc::Model model = cc::build_model(config, asset_dir);
-        cc::Runtime core = cc::build_runtime(model, config, asset_dir);
+        cc::Config energy_config = config;
+        cc::Runtime core = cc::build_runtime(model, energy_config, asset_dir);
         cc::NativeReference native_ref = cc::build_native_reference(config, model);
+        std::optional<cc::Config> perturb_config;
+        std::optional<cc::Runtime> perturb_core;
+        std::optional<cc::State> native_state;
+        if (config.perturbation.enabled) {
+            perturb_config = make_perturbation_runtime_config(config);
+            perturb_core = cc::build_runtime(model, *perturb_config, asset_dir);
+            native_state = cc::native_state_from_reference(native_ref, *perturb_core);
+        }
 
         if (rank == 0) {
             fs::create_directories(config.outdir);
@@ -137,28 +180,52 @@ int main(int argc, char** argv)
                     internal_sequence << model.sequence[i];
                 }
                 std::cerr << "cyclicchamp_sampler ranks=" << size
-                          << " trajectories=" << config.num_trajectories
-                          << " steps=" << config.steps
+                          << " trajectories=" << energy_config.num_trajectories
+                          << " steps=" << energy_config.steps
                           << " atoms=" << model.n_atoms
                           << " residues=" << model.n_res
                           << " seed=" << seed
                           << " internal_sequence=" << internal_sequence.str() << "\n";
+                if (perturb_config) {
+                    std::cerr << "perturbation trajectories=" << perturb_config->num_trajectories
+                              << " steps=" << perturb_config->steps
+                              << " initial_torsion_perturb="
+                              << perturb_config->perturbation.initial_torsion_perturb
+                              << " phi_psi_k0=" << cc::rad2deg(perturb_config->perturbation.phi_psi_k0)
+                              << " rmsd_weight=" << perturb_config->perturbation.rmsd_weight
+                              << " rmsd_criteria=" << perturb_config->perturbation.rmsd_criteria << "\n";
+                }
             }
         }
         MPI_Barrier(MPI_COMM_WORLD);
         fs::create_directories(config.outdir);
 
         std::ostringstream local_rows;
-        for (int trajectory_id = rank + 1; trajectory_id <= config.num_trajectories; trajectory_id += size) {
-            cc::TrajectoryResult result = cc::run_trajectory(trajectory_id, rank, config, model, core, native_ref);
+        for (int trajectory_id = rank + 1; trajectory_id <= energy_config.num_trajectories; trajectory_id += size) {
+            cc::TrajectoryResult result = cc::run_trajectory(trajectory_id, rank, energy_config, model, core, native_ref);
             // results.csv is intentionally success-only; verbose mode still
             // reports failed trajectories on stderr for diagnostics.
             if (result.has_candidate) local_rows << cc::result_to_csv_row(result);
             if (config.verbose) {
-                std::cerr << "rank=" << rank << " trajectory=" << trajectory_id
+                std::cerr << "rank=" << rank << " mode=energy trajectory=" << trajectory_id
                           << " accept=" << result.accept_count
                           << " candidate=" << (result.has_candidate ? 1 : 0)
                           << " total=" << result.scores.total << "\n";
+            }
+        }
+        if (perturb_config && perturb_core && native_state) {
+            for (int trajectory_id = rank + 1; trajectory_id <= perturb_config->num_trajectories; trajectory_id += size) {
+                cc::TrajectoryResult result = cc::run_perturbation_trajectory(trajectory_id, rank, *perturb_config,
+                                                                              model, *perturb_core, native_ref,
+                                                                              *native_state);
+                if (result.has_candidate) local_rows << cc::result_to_csv_row(result);
+                if (config.verbose) {
+                    std::cerr << "rank=" << rank << " mode=rmsd trajectory=" << trajectory_id
+                              << " accept=" << result.accept_count
+                              << " candidate=" << (result.has_candidate ? 1 : 0)
+                              << " total=" << result.scores.total
+                              << " rmsd=" << result.scores.rmsd << "\n";
+                }
             }
         }
 
@@ -166,6 +233,9 @@ int main(int argc, char** argv)
         if (rank == 0) {
             std::vector<std::string> rows = split_lines(gathered);
             std::sort(rows.begin(), rows.end(), [](const std::string& a, const std::string& b) {
+                const int mode_a = mode_sort_key(a);
+                const int mode_b = mode_sort_key(b);
+                if (mode_a != mode_b) return mode_a < mode_b;
                 return parse_trajectory_id(a) < parse_trajectory_id(b);
             });
             std::ofstream out(fs::path(config.outdir) / "results.csv");

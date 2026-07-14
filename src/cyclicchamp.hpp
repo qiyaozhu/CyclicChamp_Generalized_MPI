@@ -7,6 +7,7 @@ namespace cc {
 
 double wrap_angle(double angle);
 std::uint64_t derive_trajectory_seed(std::uint64_t global_seed, int trajectory_id);
+std::uint64_t derive_stream_trajectory_seed(std::uint64_t global_seed, int trajectory_id, std::uint64_t stream_id);
 CliOptions parse_cli(int argc, char** argv);
 std::string usage();
 Config parse_config_json(const std::string& text);
@@ -28,6 +29,13 @@ TrajectoryResult run_trajectory(int trajectory_id,
                                 const Model& model,
                                 const Runtime& core,
                                 const NativeReference& native_ref);
+TrajectoryResult run_perturbation_trajectory(int trajectory_id,
+                                             int rank,
+                                             const Config& config,
+                                             const Model& model,
+                                             const Runtime& core,
+                                             const NativeReference& native_ref,
+                                             const State& native_state);
 
 std::string result_csv_header();
 std::string result_to_csv_row(const TrajectoryResult& result);

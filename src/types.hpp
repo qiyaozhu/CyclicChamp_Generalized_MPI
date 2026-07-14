@@ -37,9 +37,9 @@ struct ScheduleConfig {
     std::optional<double> t0;
     double c = 60.0;
     double b = 20.0;
-    double phi_psi_k0 = 0.4;
-    double omega_k0 = 0.05;
-    double omega_nsub_k0 = 0.1;
+    double phi_psi_k0 = 20.0 * kPi / 180.0;
+    double omega_k0 = 3.0 * kPi / 180.0;
+    double omega_nsub_k0 = 5.0 * kPi / 180.0;
     std::optional<double> thioether_chi_k0;
     double t0_coeff_cyc = 2.0;
     double t0_coeff_rep = 5.0;
@@ -54,6 +54,16 @@ struct Criteria {
     std::optional<int> hbond_count;
     double oversat = 0.0;
     std::optional<double> disulfide;
+};
+
+struct PerturbationConfig {
+    bool enabled = false;
+    std::optional<int> num_trajectories;
+    int steps = 10000;
+    double initial_torsion_perturb = 10.0;
+    double phi_psi_k0 = 10.0 * kPi / 180.0;
+    double rmsd_weight = 300.0;
+    double rmsd_criteria = 1.0;
 };
 
 struct Config {
@@ -82,6 +92,7 @@ struct Config {
     double thioether_closure_w_cp2 = 1.0;
     double thioether_closure_w_co = 1.0;
     Criteria criteria;
+    PerturbationConfig perturbation;
     std::string asset_dir = "assets/v1";
 };
 
@@ -107,6 +118,7 @@ struct Scores {
     double thioether = 0.0;
     double disulfide_ramp = 0.0;
     double disulfide = 0.0;
+    double rmsd = 0.0;
 };
 
 struct State {
@@ -136,6 +148,7 @@ struct Candidate {
 
 struct TrajectoryResult {
     int trajectory_id = 0;
+    std::string mode = "energy";
     int rank = 0;
     bool has_candidate = false;
     std::string filename;
@@ -383,6 +396,8 @@ struct NativeReference {
     std::filesystem::path path;
     std::vector<int> atom_indices;
     std::vector<Vec3> coordinates;
+    std::vector<Vec3> model_coordinates;
+    std::vector<unsigned char> has_model_coordinate;
 };
 
 } // namespace cc

@@ -246,4 +246,14 @@ std::uint64_t derive_trajectory_seed(std::uint64_t global_seed, int trajectory_i
     return x;
 }
 
+std::uint64_t derive_stream_trajectory_seed(std::uint64_t global_seed, int trajectory_id, std::uint64_t stream_id)
+{
+    if (stream_id == 0) return derive_trajectory_seed(global_seed, trajectory_id);
+    std::uint64_t mixed_seed = global_seed ^ (0xd1b54a32d192ed03ULL * (stream_id + 0x9e3779b97f4a7c15ULL));
+    mixed_seed ^= mixed_seed >> 29;
+    mixed_seed *= 0x94d049bb133111ebULL;
+    mixed_seed ^= mixed_seed >> 32;
+    return derive_trajectory_seed(mixed_seed, trajectory_id);
+}
+
 } // namespace cc

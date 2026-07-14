@@ -81,11 +81,13 @@ void parse_schedule(const json::Value& object, Config& config)
     }
     if (auto v = object.find("c")) config.schedule.c = json::as_number(*v, "schedule.c");
     if (auto v = object.find("b")) config.schedule.b = json::as_number(*v, "schedule.b");
-    if (auto v = object.find("phi_psi_k0")) config.schedule.phi_psi_k0 = json::as_number(*v, "schedule.phi_psi_k0");
-    if (auto v = object.find("omega_k0")) config.schedule.omega_k0 = json::as_number(*v, "schedule.omega_k0");
-    if (auto v = object.find("omega_nsub_k0")) config.schedule.omega_nsub_k0 = json::as_number(*v, "schedule.omega_nsub_k0");
+    if (auto v = object.find("phi_psi_k0")) config.schedule.phi_psi_k0 = deg2rad(json::as_number(*v, "schedule.phi_psi_k0"));
+    if (auto v = object.find("omega_k0")) config.schedule.omega_k0 = deg2rad(json::as_number(*v, "schedule.omega_k0"));
+    if (auto v = object.find("omega_nsub_k0")) {
+        config.schedule.omega_nsub_k0 = deg2rad(json::as_number(*v, "schedule.omega_nsub_k0"));
+    }
     if (auto v = object.find("thioether_chi_k0")) {
-        config.schedule.thioether_chi_k0 = json::as_number(*v, "schedule.thioether_chi_k0");
+        config.schedule.thioether_chi_k0 = deg2rad(json::as_number(*v, "schedule.thioether_chi_k0"));
     }
     if (auto v = object.find("t0_coeff")) {
         if (!v->is_object()) throw json::Error("schedule.t0_coeff must be an object");
@@ -110,6 +112,30 @@ void parse_criteria(const json::Value& object, Config& config)
     if (auto v = object.find("disulfide")) {
         if (v->is_null()) config.criteria.disulfide.reset();
         else config.criteria.disulfide = json::as_number(*v, "criteria.disulfide");
+    }
+}
+
+void parse_perturbation(const json::Value& object, Config& config)
+{
+    if (!object.is_object()) throw json::Error("perturbation must be an object");
+    if (auto v = object.find("enabled")) config.perturbation.enabled = json::as_bool(*v, "perturbation.enabled");
+    if (auto v = object.find("num_trajectories")) {
+        if (v->is_null()) config.perturbation.num_trajectories.reset();
+        else config.perturbation.num_trajectories = json::as_int(*v, "perturbation.num_trajectories");
+    }
+    if (auto v = object.find("steps")) config.perturbation.steps = json::as_int(*v, "perturbation.steps");
+    if (auto v = object.find("initial_torsion_perturb")) {
+        config.perturbation.initial_torsion_perturb =
+            json::as_number(*v, "perturbation.initial_torsion_perturb");
+    }
+    if (auto v = object.find("phi_psi_k0")) {
+        config.perturbation.phi_psi_k0 = deg2rad(json::as_number(*v, "perturbation.phi_psi_k0"));
+    }
+    if (auto v = object.find("rmsd_weight")) {
+        config.perturbation.rmsd_weight = json::as_number(*v, "perturbation.rmsd_weight");
+    }
+    if (auto v = object.find("rmsd_criteria")) {
+        config.perturbation.rmsd_criteria = json::as_number(*v, "perturbation.rmsd_criteria");
     }
 }
 
@@ -212,6 +238,7 @@ Config parse_config_json(const std::string& text)
         if (auto x = v->find("w_CO")) config.thioether_closure_w_co = json::as_number(*x, "thioether_closure.w_CO");
     }
     if (auto v = root.find("criteria")) parse_criteria(*v, config);
+    if (auto v = root.find("perturbation")) parse_perturbation(*v, config);
     if (auto v = root.find("asset_dir")) config.asset_dir = json::as_string(*v, "asset_dir");
     fill_default_criteria(config);
     return config;
@@ -242,6 +269,18 @@ void validate_config(const Config& config)
             "rama_cutoff_methyl must be > 0 and <= 12");
     require(config.ramp0 >= 0.0, "ramp0 must be nonnegative");
     if (config.criteria.hbond_count) require(*config.criteria.hbond_count >= 0, "criteria.hbond_count must be nonnegative");
+    if (config.perturbation.enabled) {
+        require(!config.native_pdb.empty(), "perturbation.enabled requires native_pdb");
+        require(config.perturbation.steps >= 1, "perturbation.steps must be positive");
+        if (config.perturbation.num_trajectories) {
+            require(*config.perturbation.num_trajectories >= 1, "perturbation.num_trajectories must be positive");
+        }
+        require(config.perturbation.initial_torsion_perturb >= 0.0,
+                "perturbation.initial_torsion_perturb must be nonnegative");
+        require(config.perturbation.phi_psi_k0 >= 0.0, "perturbation.phi_psi_k0 must be nonnegative");
+        require(config.perturbation.rmsd_weight >= 0.0, "perturbation.rmsd_weight must be nonnegative");
+        require(config.perturbation.rmsd_criteria >= 0.0, "perturbation.rmsd_criteria must be nonnegative");
+    }
 }
 
 fs::path resolve_asset_dir(const std::string& requested)

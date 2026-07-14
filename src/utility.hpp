@@ -79,6 +79,7 @@ double optional_or(const std::optional<double>& value, double fallback);
 int optional_or(const std::optional<int>& value, int fallback);
 double wrap_angle(double angle);
 std::uint64_t derive_trajectory_seed(std::uint64_t global_seed, int trajectory_id);
+std::uint64_t derive_stream_trajectory_seed(std::uint64_t global_seed, int trajectory_id, std::uint64_t stream_id);
 double polyval(const std::array<double, 10>& c, double x);
 double fade(double x, const std::array<double, 4>& I);
 double angular_difference(double a, double b);
