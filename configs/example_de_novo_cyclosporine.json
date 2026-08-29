@@ -1,0 +1,72 @@
+{
+  "mode": "de_novo",
+  "asset_dir": "../assets/v1",
+  "sequence": [
+    "ALA",
+    "LEU",
+    "LEU",
+    "VAL",
+    "BMT",
+    "LMA",
+    "SAR",
+    "LEU",
+    "VAL",
+    "LEU",
+    "ALA"
+  ],
+  "d_positions": [
+    1
+  ],
+  "n_methyl_positions": [
+    2,
+    3,
+    4,
+    5,
+    8,
+    10
+  ],
+  "backbone_fallback": {
+    "BMT": "THR",
+    "LMA": "ALA"
+  },
+  "cyclization": {
+    "type": "amide"
+  },
+  "num_trajectories": 100,
+  "steps": 10000,
+  "seed": 2026,
+  "outdir": "../example_runs/de_novo_cyclosporine",
+  "write_pdb": true,
+  "write_trajectory": false,
+  "verbose": true,
+  "rama_cutoff": 12,
+  "rama_cutoff_methyl": 4,
+  "ramp0": 1,
+  "weights": {
+    "cyc": 10,
+    "rep": 0.55,
+    "hbond": 10,
+    "rama": 0.5,
+    "omega": 0.4
+  },
+  "schedule": {
+    "t0": null,
+    "c": 60,
+    "b": 20,
+    "phi_psi_k0": 20,
+    "omega_k0": 3,
+    "omega_nsub_k0": 5,
+    "t0_coeff": {
+      "cyc": 2,
+      "rep": 5,
+      "hbond": 2,
+      "rama": 3
+    }
+  },
+  "criteria": {
+    "cyc": 1,
+    "rep_factor": 4,
+    "rama_factor": 2,
+    "hbond_count": 0
+  }
+}

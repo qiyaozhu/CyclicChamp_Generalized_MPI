@@ -1,10 +1,12 @@
-// Simulated annealing trajectory driver.
+// Simulated annealing trajectory orchestration for all workflow modes.
 #include "sampler.hpp"
 
+#include "config.hpp"
 #include "io.hpp"
 #include "kernel_functions/coordinates.hpp"
 #include "kernel_functions/proposal.hpp"
 #include "scoring.hpp"
+#include "target_sampling.hpp"
 #include "utility.hpp"
 
 #include <chrono>
@@ -12,160 +14,356 @@
 #include <cstdio>
 #include <filesystem>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <sstream>
 
 namespace cc {
 namespace fs = std::filesystem;
 namespace {
-constexpr std::uint64_t kRmsdPerturbationSeedStream = 1;
+constexpr std::uint64_t kNativePerturbationSeedStream = 1;
 
-TrajectoryResult finalize_best_candidate(int trajectory_id,
-                                         int rank,
-                                         const std::string& mode,
-                                         const char* filename_prefix,
-                                         const Config& config,
-                                         const Model& model,
-                                         const NativeReference& native_ref,
-                                         const Candidate& best,
-                                         int accept_count,
-                                         double sa_seconds)
+struct EvaluatedState {
+    std::vector<Vec3> coordinates;
+    Scores scores;
+    std::optional<TargetScoreResult> target;
+};
+
+void save_candidate(Candidate& destination,
+                    const Scores& scores,
+                    const std::vector<Vec3>& coordinates,
+                    int step)
+{
+    destination.has_candidate = true;
+    destination.step = step;
+    destination.scores = scores;
+    destination.coordinates = coordinates;
+}
+
+std::string join_failures(const std::vector<std::string>& failures)
+{
+    std::ostringstream out;
+    for (std::size_t i = 0; i < failures.size(); ++i) {
+        if (i != 0) out << ';';
+        out << failures[i];
+    }
+    return out.str();
+}
+
+void copy_placement_metadata(TrajectoryResult& result, const PlacementResult& placement)
+{
+    result.placement_attempts = placement.attempts;
+    result.placement_accept_count = placement.accept_count;
+    result.placement_best_step = placement.best_step;
+    result.placement_contact_fraction = placement.contact_fraction;
+}
+
+Scores placement_output_scores(const PlacementResult& placement)
+{
+    const double unavailable = std::numeric_limits<double>::quiet_NaN();
+    Scores scores;
+    scores.total = placement.score;
+    scores.cyc = unavailable;
+    scores.rep = placement.fragment_rep;
+    scores.hbond_count = unavailable;
+    scores.hbond = unavailable;
+    scores.oversat = unavailable;
+    scores.rama = unavailable;
+    scores.omega = unavailable;
+    scores.thioether = unavailable;
+    scores.disulfide_ramp = unavailable;
+    scores.disulfide = unavailable;
+    scores.target_rep = placement.target_rep;
+    scores.target_reward = placement.target_reward;
+    scores.rmsd = unavailable;
+    return scores;
+}
+
+std::unique_ptr<AcceptedTrajectoryWriter> make_trajectory_writer(
+    const Config& config,
+    const Model& model,
+    const TargetSamplingContext* target,
+    const char* filename_prefix,
+    int trajectory_id)
+{
+    if (!config.write_trajectory) return {};
+    char name[80];
+    std::snprintf(name, sizeof(name), "%s%06d_trajectory.pdb", filename_prefix, trajectory_id);
+    return std::make_unique<AcceptedTrajectoryWriter>(
+        fs::path(config.outdir) / name, model, target ? target->grid.metadata : nullptr);
+}
+
+TrajectoryResult finalize_best_structure(
+    int trajectory_id,
+    const char* filename_prefix,
+    const Config& config,
+    const Model& model,
+    const Candidate& best,
+    bool passes_criteria,
+    const std::vector<std::string>& failures,
+    int accept_count,
+    double sa_seconds,
+    const TargetSamplingContext* target = nullptr,
+    const PlacementResult* placement = nullptr)
 {
     TrajectoryResult result;
+    result.mode = config.mode;
     result.trajectory_id = trajectory_id;
-    result.mode = mode;
-    result.rank = rank;
+    result.has_candidate = passes_criteria;
     result.accept_count = accept_count;
-    result.accept_rate = static_cast<double>(accept_count) / config.steps;
+    if (placement) copy_placement_metadata(result, *placement);
+    result.failed_criteria = join_failures(failures);
     result.sa_seconds = sa_seconds;
-    result.native_rmsd = std::numeric_limits<double>::quiet_NaN();
     if (!best.has_candidate) return result;
 
-    result.has_candidate = true;
+    result.best_step = best.step;
     result.scores = best.scores;
-    result.native_rmsd = candidate_native_rmsd(best.coordinates, native_ref);
-    if (config.write_pdb) {
+    if (target) {
+        const TargetScoreResult target_scores = score_target_coordinates(*target, best.coordinates, false);
+        result.target_contact_fraction = target_scores.contact_count > 0
+            ? static_cast<double>(target_scores.contacts_above_threshold) /
+                  target_scores.contact_count
+            : 0.0;
+    }
+    if (config.write_pdb && passes_criteria) {
         char name[64];
         std::snprintf(name, sizeof(name), "%s%06d_best.pdb", filename_prefix, trajectory_id);
-        fs::path path = fs::path(config.outdir) / name;
+        const fs::path path = fs::path(config.outdir) / name;
         const auto p0 = std::chrono::steady_clock::now();
-        write_pdb(best.coordinates, model, path);
+        if (target) write_complex_pdb(best.coordinates, model, *target->grid.metadata, path);
+        else write_pdb(best.coordinates, model, path);
         const auto p1 = std::chrono::steady_clock::now();
         result.pdb_seconds = std::chrono::duration<double>(p1 - p0).count();
-        result.filename = path.string();
     }
     return result;
+}
+
+TrajectoryResult finalize_failed_initialization(
+    int trajectory_id,
+    const Config& config,
+    const PlacementResult& placement,
+    double sa_seconds)
+{
+    TrajectoryResult result;
+    result.mode = config.mode;
+    result.trajectory_id = trajectory_id;
+    result.has_candidate = false;
+    result.best_stage = "initialization";
+    result.failed_criteria = "placement_target_contact_fraction";
+    result.scores = placement_output_scores(placement);
+    result.sa_seconds = sa_seconds;
+    copy_placement_metadata(result, placement);
+    return result;
+}
+
+std::optional<double> rmsd_maximum(const Config& config)
+{
+    if (!config.perturbation.rmsd) return std::nullopt;
+    return config.perturbation.rmsd->maximum;
+}
+
+std::optional<TargetCriterionState> target_criterion(
+    const TargetSamplingContext* target,
+    const std::optional<TargetScoreResult>& score)
+{
+    if (!target || !score) return std::nullopt;
+    return TargetCriterionState{score->contacts_above_threshold,
+                                score->contact_count,
+                                target->contact_fraction,
+                                target->enforce_contact_criteria};
+}
+
+EvaluatedState evaluate_state(
+    const State& state,
+    const Config& config,
+    const Runtime& core,
+    double ramp,
+    const TargetSamplingContext* target,
+    const RigidPose* pose,
+    const NativeReference* native_ref)
+{
+    auto [local_coordinates, geometry] = build_general_coordinates(state, core);
+    EvaluatedState evaluation;
+    evaluation.coordinates = local_coordinates;
+    evaluation.scores = score_backbone(local_coordinates, state, geometry, core, ramp);
+    if (target) {
+        require(pose != nullptr, "Target full-chain scoring requires a rigid pose");
+        evaluation.coordinates = apply_target_pose(local_coordinates, target->root_ca_atom, *pose);
+        evaluation.target = score_target_coordinates(*target, evaluation.coordinates, false);
+        evaluation.scores = add_target_scores(
+            evaluation.scores, evaluation.target->target_rep, evaluation.target->target_reward,
+            target->rep_weight, target->reward_weight);
+    }
+    if (native_ref && config.perturbation.rmsd) {
+        evaluation.scores = add_rmsd_score(
+            evaluation.scores,
+            candidate_native_rmsd(evaluation.coordinates, *native_ref),
+            config.perturbation.rmsd->weight);
+    }
+    return evaluation;
+}
+
+bool metropolis_accept(double current_total, double proposed_total, double temperature, Rng& rng)
+{
+    if (proposed_total <= current_total) return true;
+    return rng.uniform() <= std::exp((current_total - proposed_total) / temperature);
+}
+
+TrajectoryResult run_full_chain_sa(
+    int trajectory_id,
+    const Config& config,
+    const Model& model,
+    const Runtime& core,
+    State state,
+    Rng& rng,
+    const TargetSamplingContext* target,
+    const RigidPose* pose,
+    const NativeReference* native_ref,
+    const PlacementResult* placement,
+    AcceptedTrajectoryWriter* trajectory,
+    const char* filename_prefix,
+    const char* initialization_stage,
+    const char* accepted_stage,
+    const std::chrono::steady_clock::time_point& start)
+{
+    const RunSpecification spec = derive_run_spec(config);
+    const bool perturbation = spec.perturbation;
+    require(perturbation == (native_ref != nullptr),
+            "Run specification and native evaluator disagree");
+    EvaluatedState current = evaluate_state(
+        state, config, core, config.ramp0, target, pose, native_ref);
+    double current_total = current.scores.total;
+    Candidate best_observed;
+    Candidate best_passing;
+    int accept_count = 0;
+    if (trajectory) trajectory->write_frame(
+        current.coordinates, current.scores, initialization_stage, 0);
+
+    auto consider = [&](int accepted_step) {
+        if (!best_observed.has_candidate || current.scores.total < best_observed.scores.total) {
+            save_candidate(best_observed, current.scores, current.coordinates, accepted_step);
+        }
+        if (satisfies_criteria(current.scores, core,
+                               target_criterion(target, current.target),
+                               perturbation ? rmsd_maximum(config) : std::nullopt) &&
+            (!best_passing.has_candidate || current.scores.total < best_passing.scores.total)) {
+            save_candidate(best_passing, current.scores, current.coordinates, accepted_step);
+        }
+    };
+    consider(0);
+
+    for (int step = 0; step < config.steps; ++step) {
+        State proposed_state = perturbation
+            ? propose_state_move(state, core, step, rng, RamaProposalPolicy::ScoreOnly,
+                                 OmegaProposalPolicy::Unconstrained)
+            : propose_state_move(state, core, step, rng);
+        EvaluatedState proposed = evaluate_state(
+            proposed_state, config, core,
+            core.schedule.ramp[static_cast<std::size_t>(step)],
+            target, pose, native_ref);
+        if (!metropolis_accept(current_total, proposed.scores.total,
+                               core.schedule.temp[static_cast<std::size_t>(step)], rng)) {
+            continue;
+        }
+        state = std::move(proposed_state);
+        current = std::move(proposed);
+        current_total = current.scores.total;
+        ++accept_count;
+        if (trajectory) trajectory->write_frame(
+            current.coordinates, current.scores, accepted_stage, accept_count);
+        consider(accept_count);
+    }
+
+    if (trajectory) trajectory->finish();
+    const Candidate& selected = best_passing.has_candidate ? best_passing : best_observed;
+    std::optional<TargetCriterionState> selected_target;
+    if (target) {
+        const TargetScoreResult score = score_target_coordinates(*target, selected.coordinates, false);
+        selected_target = TargetCriterionState{score.contacts_above_threshold,
+                                               score.contact_count,
+                                               target->contact_fraction,
+                                               target->enforce_contact_criteria};
+    }
+    const std::vector<std::string> failures = failed_criteria(
+        selected.scores, core, selected_target,
+        perturbation ? rmsd_maximum(config) : std::nullopt);
+    const auto end = std::chrono::steady_clock::now();
+    return finalize_best_structure(
+        trajectory_id, filename_prefix, config, model, selected,
+        best_passing.has_candidate, failures, accept_count,
+        std::chrono::duration<double>(end - start).count(), target, placement);
 }
 } // namespace
 
 TrajectoryResult run_trajectory(int trajectory_id,
-                                int rank,
                                 const Config& config,
                                 const Model& model,
                                 const Runtime& core,
-                                const NativeReference& native_ref)
+                                const TargetSamplingContext* target)
 {
-    const auto t0 = std::chrono::steady_clock::now();
-
-    // Trajectory seeds depend only on the global seed and trajectory id, so MPI
-    // rank count does not change the sampled random stream for a given id.
+    require(!derive_run_spec(config).perturbation, "run_trajectory requires de_novo mode");
+    const auto start = std::chrono::steady_clock::now();
     Rng rng(derive_trajectory_seed(*config.seed, trajectory_id));
-    State state = initialize_state(core, rng);
-    auto [coordinates, geom] = build_general_coordinates(state, core);
-    Scores scores = score_backbone(coordinates, state, geom, core, config.ramp0);
-    double current_total = scores.total;
-    Candidate best;
-    int accept_count = 0;
-
-    // Standard Metropolis simulated annealing loop over torsion proposals.
-    for (int step = 0; step < config.steps; ++step) {
-        State state_new = propose_state_move(state, core, step, rng);
-        auto [coordinates_new, geom_new] = build_general_coordinates(state_new, core);
-        Scores scores_new = score_backbone(coordinates_new, state_new, geom_new, core, core.schedule.ramp[static_cast<std::size_t>(step)]);
-        bool accept = false;
-        if (scores_new.total <= current_total) accept = true;
-        else {
-            const double prob = std::exp((current_total - scores_new.total) / core.schedule.temp[static_cast<std::size_t>(step)]);
-            accept = rng.uniform() <= prob;
-        }
-        if (accept) {
-            state = std::move(state_new);
-            coordinates = std::move(coordinates_new);
-            scores = scores_new;
-            current_total = scores_new.total;
-            ++accept_count;
-
-            // Only candidates satisfying output criteria compete for the saved
-            // best structure; accepted non-candidates still advance the chain.
-            if (satisfies_criteria(scores, core)) {
-                if (!best.has_candidate || scores.total < best.scores.total) {
-                    best.has_candidate = true;
-                    best.scores = scores;
-                    best.state = state;
-                    best.coordinates = coordinates;
-                }
-            }
-        }
+    auto trajectory = make_trajectory_writer(config, model, target, "SA", trajectory_id);
+    if (!target) {
+        return run_full_chain_sa(
+            trajectory_id, config, model, core, initialize_state(core, rng), rng,
+            nullptr, nullptr, nullptr, nullptr, trajectory.get(), "SA",
+            "INITIALIZATION", "SA_ACCEPTED", start);
     }
 
-    // Failed trajectories return timing and acceptance metadata to the caller,
-    // but only successful candidates are written to results.csv by main.cpp.
-    const auto t1 = std::chrono::steady_clock::now();
-    return finalize_best_candidate(trajectory_id, rank, "energy", "SA", config, model, native_ref, best,
-                                   accept_count, std::chrono::duration<double>(t1 - t0).count());
+    PlacementTraceCallback placement_trace;
+    if (trajectory) {
+        placement_trace = [&](const std::vector<Vec3>& fragment_coordinates,
+                              const Scores& fragment_scores,
+                              const std::string& stage,
+                              int attempt,
+                              int step) {
+            trajectory->write_frame_subset(fragment_coordinates, target->fragment_atoms,
+                                           fragment_scores, stage, step, attempt);
+        };
+    }
+    const PlacementResult placement = place_target_fragment(
+        config, model, core, *target, rng, placement_trace);
+    require(placement.has_pose, "Target placement did not produce a pose");
+    if (!placement.valid) {
+        if (trajectory) trajectory->finish();
+        const auto end = std::chrono::steady_clock::now();
+        return finalize_failed_initialization(
+            trajectory_id, config, placement,
+            std::chrono::duration<double>(end - start).count());
+    }
+    State state = initialize_full_state_from_placement(placement, core, rng);
+    return run_full_chain_sa(
+        trajectory_id, config, model, core, std::move(state), rng,
+        target, &placement.pose, nullptr, &placement, trajectory.get(), "SA",
+        "FULL_CHAIN_INITIALIZATION", "FULL_CHAIN_SA_ACCEPTED", start);
 }
 
-TrajectoryResult run_perturbation_trajectory(int trajectory_id,
-                                             int rank,
-                                             const Config& config,
-                                             const Model& model,
-                                             const Runtime& core,
-                                             const NativeReference& native_ref,
-                                             const State& native_state)
+TrajectoryResult run_perturbation_trajectory(
+    int trajectory_id,
+    const Config& config,
+    const Model& model,
+    const Runtime& core,
+    const NativeReference& native_ref,
+    const State& native_state,
+    const TargetSamplingContext* target,
+    const RigidPose* native_pose)
 {
-    const auto t0 = std::chrono::steady_clock::now();
-
-    Rng rng(derive_stream_trajectory_seed(*config.seed, trajectory_id, kRmsdPerturbationSeedStream));
-    State state = initialize_perturbed_state(native_state, core, config.perturbation.initial_torsion_perturb, rng);
-    auto [coordinates, geom] = build_general_coordinates(state, core);
-    double rmsd = candidate_native_rmsd(coordinates, native_ref);
-    Scores scores = score_perturbation_backbone(coordinates, state, geom, core, config.ramp0, rmsd,
-                                                config.perturbation.rmsd_weight);
-    double current_total = scores.total;
-    Candidate best;
-    int accept_count = 0;
-
-    for (int step = 0; step < config.steps; ++step) {
-        State state_new = propose_state_move(state, core, step, rng);
-        auto [coordinates_new, geom_new] = build_general_coordinates(state_new, core);
-        const double rmsd_new = candidate_native_rmsd(coordinates_new, native_ref);
-        Scores scores_new = score_perturbation_backbone(coordinates_new, state_new, geom_new, core,
-                                                        core.schedule.ramp[static_cast<std::size_t>(step)],
-                                                        rmsd_new, config.perturbation.rmsd_weight);
-        bool accept = false;
-        if (scores_new.total <= current_total) accept = true;
-        else {
-            const double prob = std::exp((current_total - scores_new.total) / core.schedule.temp[static_cast<std::size_t>(step)]);
-            accept = rng.uniform() <= prob;
-        }
-        if (accept) {
-            state = std::move(state_new);
-            coordinates = std::move(coordinates_new);
-            scores = scores_new;
-            current_total = scores_new.total;
-            ++accept_count;
-
-            if (satisfies_perturbation_criteria(scores, core, config.perturbation.rmsd_criteria)) {
-                if (!best.has_candidate || scores.total < best.scores.total) {
-                    best.has_candidate = true;
-                    best.scores = scores;
-                    best.state = state;
-                    best.coordinates = coordinates;
-                }
-            }
-        }
-    }
-
-    const auto t1 = std::chrono::steady_clock::now();
-    return finalize_best_candidate(trajectory_id, rank, "rmsd", "RMSD", config, model, native_ref, best,
-                                   accept_count, std::chrono::duration<double>(t1 - t0).count());
+    require(derive_run_spec(config).perturbation,
+            "run_perturbation_trajectory requires a perturbation mode");
+    require((target == nullptr) == (native_pose == nullptr),
+            "Target perturbation requires both target context and native pose");
+    const auto start = std::chrono::steady_clock::now();
+    Rng rng(derive_stream_trajectory_seed(
+        *config.seed, trajectory_id, kNativePerturbationSeedStream));
+    State state = initialize_perturbed_state(
+        native_state, core, config.perturbation.initial_torsion_perturb,
+        rng, core.is_thioether);
+    auto trajectory = make_trajectory_writer(config, model, target, "PERT", trajectory_id);
+    return run_full_chain_sa(
+        trajectory_id, config, model, core, std::move(state), rng,
+        target, native_pose, &native_ref, nullptr, trajectory.get(), "PERT",
+        "PERTURBATION_INITIALIZATION", "PERTURBATION_SA_ACCEPTED", start);
 }
 } // namespace cc

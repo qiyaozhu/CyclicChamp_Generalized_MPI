@@ -110,7 +110,7 @@ std::array<double, 3> E_hbond(const std::vector<Vec3>& coordinates, const Runtim
     const std::array<double, 4> F_AHD{-0.95 * ramp - 0.05, -0.95 * ramp, 1.0, 1.05};
     const std::array<double, 4> F_BAH{-0.4371 * ramp - 0.562949, -0.4371 * ramp, 1.0, 1.05};
     std::vector<std::array<int, 2>> hbonds;
-    hbonds.reserve(static_cast<std::size_t>(hb.max_hits));
+    hbonds.reserve(static_cast<std::size_t>(hb.n_pairs));
     for (int p = 0; p < hb.n_pairs; ++p) {
         const Vec3 B2 = coordinates[static_cast<std::size_t>(hb.acceptorCA[p])];
         const Vec3 donorCA = coordinates[static_cast<std::size_t>(hb.donorCA[p])];

@@ -1,0 +1,43 @@
+{
+  "schema": "cyclicchamp_run_manifest",
+  "mode": "de_novo",
+  "target_binding": false,
+  "num_trajectories": 100,
+  "steps": 10000,
+  "mpi_size": 16,
+  "seed": 2026,
+  "n_res": 11,
+  "n_atoms": 77,
+  "sequence": ["DAL", "LEU", "LEU", "VAL", "BMT", "LMA", "SAR", "LEU", "VAL", "LEU", "ALA"],
+  "internal_template_sequence": ["DALA", "NALA", "NALA", "NALA", "NALA", "ALA", "SAR", "NALA", "ALA", "NALA", "ALA"],
+  "effective_runtime": {
+    "weights": {"cyc": 10, "rep": 0.55000000000000004, "hbond": 10, "rama": 0.5, "omega": 0.40000000000000002, "thioether": 1, "disulfide": 12},
+    "criteria": {"cyc": 1, "rep": 44, "rama": 22, "hbond_count": 0, "oversat": 0, "disulfide": null},
+    "t0": 86.75
+  },
+  "resolved_config": {
+  "mode": "de_novo",
+  "sequence": ["ALA", "LEU", "LEU", "VAL", "BMT", "LMA", "SAR", "LEU", "VAL", "LEU", "ALA"],
+  "d_positions": [1],
+  "n_methyl_positions": [2, 3, 4, 5, 8, 10],
+  "backbone_fallback": {"BMT": "THR", "LMA": "ALA"},
+  "cyclization": {"type": "amide", "thioether_res": null},
+  "disulfides": [],
+  "num_trajectories": 100,
+  "steps": 10000,
+  "outdir": "/Users/qzhu/Desktop/CyclicChamp_Generalized_MPI/example_runs/de_novo_cyclosporine",
+  "seed": 2026,
+  "write_pdb": true,
+  "write_trajectory": false,
+  "verbose": true,
+  "asset_dir": "/Users/qzhu/Desktop/CyclicChamp_Generalized_MPI/assets/v1",
+  "rama_cutoff": 12,
+  "rama_cutoff_methyl": 4,
+  "ramp0": 1,
+  "weights": {"cyc": 10, "rep": 0.55000000000000004, "hbond": 10, "rama": 0.5, "omega": 0.40000000000000002, "thioether_dihedral": 1, "disulfide": 12, "target_reward": 10},
+  "schedule": {"t0": null, "c": 60, "b": 20, "phi_psi_k0": 20, "omega_k0": 3, "omega_nsub_k0": 5, "thioether_chi_k0": null, "t0_coeff": {"cyc": 2, "rep": 5, "hbond": 2, "rama": 3, "target_reward": 2}},
+  "criteria": {"cyc": 1, "rep_factor": 4, "rama_factor": 2, "hbond_count": 0, "oversat": 0, "disulfide": null},
+  "hbond": {"penalty": 2, "reward": 2},
+  "thioether_closure": {"w_S": 3, "w_CP2": 1, "w_CO": 1}
+}
+}

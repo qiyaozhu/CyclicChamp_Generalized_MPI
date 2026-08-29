@@ -3,9 +3,7 @@
 
 #include <cctype>
 #include <cmath>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 
 namespace cc::json {
 namespace {
@@ -183,26 +181,6 @@ private:
     }
 };
 
-std::string escape_string(const std::string& input)
-{
-    std::ostringstream out;
-    out << '"';
-    for (char c : input) {
-        switch (c) {
-            case '"': out << "\\\""; break;
-            case '\\': out << "\\\\"; break;
-            case '\b': out << "\\b"; break;
-            case '\f': out << "\\f"; break;
-            case '\n': out << "\\n"; break;
-            case '\r': out << "\\r"; break;
-            case '\t': out << "\\t"; break;
-            default: out << c; break;
-        }
-    }
-    out << '"';
-    return out.str();
-}
-
 } // namespace
 
 const Value* Value::find(const std::string& key) const
@@ -213,55 +191,9 @@ const Value* Value::find(const std::string& key) const
     return &it->second;
 }
 
-const Value& Value::at(const std::string& key) const
-{
-    const Value* value = find(key);
-    if (!value) throw Error("missing JSON key: " + key);
-    return *value;
-}
-
 Value parse(const std::string& text)
 {
     return Parser(text).parse_document();
-}
-
-std::string dump(const Value& value, int indent)
-{
-    std::ostringstream out;
-    const std::string pad(static_cast<std::size_t>(indent), ' ');
-    switch (value.type) {
-        case Value::Type::Null:
-            out << "null";
-            break;
-        case Value::Type::Bool:
-            out << (value.boolean ? "true" : "false");
-            break;
-        case Value::Type::Number:
-            out << std::setprecision(17) << value.number;
-            break;
-        case Value::Type::String:
-            out << escape_string(value.string);
-            break;
-        case Value::Type::Array:
-            out << "[";
-            for (std::size_t i = 0; i < value.array.size(); ++i) {
-                if (i) out << ", ";
-                out << dump(value.array[i], indent);
-            }
-            out << "]";
-            break;
-        case Value::Type::Object:
-            out << "{";
-            if (!value.object.empty()) out << "\n";
-            for (auto it = value.object.begin(); it != value.object.end(); ++it) {
-                if (it != value.object.begin()) out << ",\n";
-                out << pad << "  " << escape_string(it->first) << ": " << dump(it->second, indent + 2);
-            }
-            if (!value.object.empty()) out << "\n" << pad;
-            out << "}";
-            break;
-    }
-    return out.str();
 }
 
 std::string as_string(const Value& value, const std::string& label)

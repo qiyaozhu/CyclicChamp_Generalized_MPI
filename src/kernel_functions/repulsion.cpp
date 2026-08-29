@@ -7,8 +7,14 @@
 
 namespace cc {
 
-double fa_rep(const std::vector<Vec3>& coordinates, const Runtime& core)
+namespace {
+double fa_rep_impl(const std::vector<Vec3>& coordinates,
+                   const Runtime& core,
+                   std::span<const unsigned char> atom_mask)
 {
+    const bool filtered = !atom_mask.empty();
+    if (filtered) require(atom_mask.size() == coordinates.size(), "Repulsion atom mask size mismatch");
+
     const RepulsionPacked& rep = core.rep;
     if (rep.n_pairs == 0) return 0.0;
     std::vector<unsigned char> group_active(static_cast<std::size_t>(rep.n_groups), 1);
@@ -22,6 +28,8 @@ double fa_rep(const std::vector<Vec3>& coordinates, const Runtime& core)
     }
     double score = 0.0;
     for (int p = 0; p < rep.n_pairs; ++p) {
+        if (filtered && (!atom_mask[static_cast<std::size_t>(rep.a1[p])] ||
+                         !atom_mask[static_cast<std::size_t>(rep.a2[p])])) continue;
         if (!group_active[static_cast<std::size_t>(rep.group_id[p])]) continue;
         const Vec3 d = coordinates[static_cast<std::size_t>(rep.a1[p])] - coordinates[static_cast<std::size_t>(rep.a2[p])];
         const double d2 = norm2(d);
@@ -35,5 +43,18 @@ double fa_rep(const std::vector<Vec3>& coordinates, const Runtime& core)
         }
     }
     return score;
+}
+} // namespace
+
+double fa_rep(const std::vector<Vec3>& coordinates, const Runtime& core)
+{
+    return fa_rep_impl(coordinates, core, {});
+}
+
+double fa_rep_subset(const std::vector<Vec3>& coordinates,
+                     const Runtime& core,
+                     std::span<const unsigned char> atom_mask)
+{
+    return fa_rep_impl(coordinates, core, atom_mask);
 }
 } // namespace cc

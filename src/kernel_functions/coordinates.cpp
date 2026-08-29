@@ -29,101 +29,116 @@ void attach_two_alpha_h(std::vector<Vec3>& coordinates, const Runtime& core, int
     }
 }
 
+void attach_residue_nonmainchain(std::vector<Vec3>& coordinates,
+                                 const State& state,
+                                 const Runtime& core,
+                                 int r,
+                                 const Vec3& Cprev,
+                                 const Vec3* Nnext)
+{
+    const Vec3 N = coordinates[static_cast<std::size_t>(core.N[r])];
+    const Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
+    const Vec3 C = coordinates[static_cast<std::size_t>(core.C[r])];
+    if (Nnext) {
+        coordinates[static_cast<std::size_t>(core.O[r])] =
+            kinematic_chain(*Nnext, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+    } else if (core.is_thioether && r == core.n_res - 1) {
+        coordinates[static_cast<std::size_t>(core.O[r])] =
+            kinematic_chain(N, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+        coordinates[static_cast<std::size_t>(core.OXT[r])] =
+            kinematic_chain(coordinates[static_cast<std::size_t>(core.O[r])], CA, C,
+                            core.geom.CO[r], core.geom.CaCO[r], core.geom.OCaCOXT[r]);
+    } else {
+        coordinates[static_cast<std::size_t>(core.O[r])] =
+            kinematic_chain(N, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+    }
+
+    if (core.has_H[static_cast<std::size_t>(r)] && core.H[r] >= 0) {
+        coordinates[static_cast<std::size_t>(core.H[r])] =
+            kinematic_chain(Cprev, CA, N, core.geom.NH[r], core.geom.CaNH[r], core.geom.CCaNH[r]);
+    }
+    attach_two_alpha_h(coordinates, core, r, C, N, CA);
+
+    switch (core.attach_type[static_cast<std::size_t>(r)]) {
+        case 1: {
+            const double sgn = core.chirality[r];
+            coordinates[static_cast<std::size_t>(core.CB[r])] =
+                kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+            attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
+            break;
+        }
+        case 2: {
+            const double sgn = core.chirality[r];
+            coordinates[static_cast<std::size_t>(core.CB[r])] =
+                kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+            coordinates[static_cast<std::size_t>(core.CN[r])] =
+                kinematic_chain(Cprev, CA, N, core.geom.NCm[r], core.geom.CaNCm[r], core.geom.CCaNCm[r]);
+            attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
+            break;
+        }
+        case 3: {
+            const double sgn = core.chirality[r];
+            coordinates[static_cast<std::size_t>(core.CB[r])] =
+                kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+            attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
+            break;
+        }
+        case 4: {
+            const double sgn = core.chirality[r];
+            coordinates[static_cast<std::size_t>(core.CB[r])] =
+                kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+            const Vec3 CB = coordinates[static_cast<std::size_t>(core.CB[r])];
+            coordinates[static_cast<std::size_t>(core.SG[r])] =
+                kinematic_chain(N, CA, CB, core.geom.CbS[r], core.geom.CaCbS[r], state.thioether_chi[1]);
+            attach_alpha_h(coordinates, core, r, N, CA, CB, sgn);
+            break;
+        }
+        case 5:
+            coordinates[static_cast<std::size_t>(core.CN[r])] =
+                kinematic_chain(Cprev, CA, N, core.geom.NCm[r], core.geom.CaNCm[r], core.geom.CCaNCm[r]);
+            break;
+        case 6: {
+            const double sgn = core.chirality[r];
+            coordinates[static_cast<std::size_t>(core.CB[r])] =
+                kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
+            attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
+            coordinates[static_cast<std::size_t>(core.CG[r])] =
+                kinematic_chain(N, CA, coordinates[static_cast<std::size_t>(core.CB[r])],
+                                core.geom.CbCg[r], core.geom.CaCbCg[r], core.geom.NCaCbCg[r] * sgn);
+            coordinates[static_cast<std::size_t>(core.CD[r])] =
+                kinematic_chain(CA, coordinates[static_cast<std::size_t>(core.CB[r])],
+                                coordinates[static_cast<std::size_t>(core.CG[r])],
+                                core.geom.CgCd[r], core.geom.CbCgCd[r], core.geom.CaCbCgCd[r] * sgn);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
 void attach_nonmainchain_atoms(std::vector<Vec3>& coordinates, const State& state, const Runtime& core,
                                const Vec3* linear_cprev)
 {
     for (int r = 0; r < core.n_res; ++r) {
-        const Vec3 N = coordinates[static_cast<std::size_t>(core.N[r])];
-        const Vec3 CA = coordinates[static_cast<std::size_t>(core.CA[r])];
-        const Vec3 C = coordinates[static_cast<std::size_t>(core.C[r])];
         Vec3 Cprev;
         if (r == 0) {
             if (core.is_thioether) Cprev = coordinates[static_cast<std::size_t>(core.linker_CO)];
             else if (core.has_cyclization) Cprev = coordinates[static_cast<std::size_t>(core.C[core.n_res - 1])];
-            else Cprev = linear_cprev ? *linear_cprev : N - Vec3{core.geom.CN[0], 0.0, 0.0};
-        }
-        else Cprev = coordinates[static_cast<std::size_t>(core.C[r - 1])];
-
-        if (r < core.n_res - 1) {
-            const Vec3 Nnext = coordinates[static_cast<std::size_t>(core.N[r + 1])];
-            coordinates[static_cast<std::size_t>(core.O[r])] =
-                kinematic_chain(Nnext, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
-        } else if (core.is_thioether) {
-            coordinates[static_cast<std::size_t>(core.O[r])] =
-                kinematic_chain(N, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
-            coordinates[static_cast<std::size_t>(core.OXT[r])] =
-                kinematic_chain(coordinates[static_cast<std::size_t>(core.O[r])], CA, C,
-                                core.geom.CO[r], core.geom.CaCO[r], core.geom.OCaCOXT[r]);
-        } else if (core.has_cyclization) {
-            const Vec3 Nnext = coordinates[static_cast<std::size_t>(core.N[0])];
-            coordinates[static_cast<std::size_t>(core.O[r])] =
-                kinematic_chain(Nnext, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+            else Cprev = linear_cprev ? *linear_cprev : coordinates[static_cast<std::size_t>(core.N[0])] -
+                                                        Vec3{core.geom.CN[0], 0.0, 0.0};
         } else {
-            coordinates[static_cast<std::size_t>(core.O[r])] =
-                kinematic_chain(N, CA, C, core.geom.CO[r], core.geom.CaCO[r], core.geom.NCaCO[r]);
+            Cprev = coordinates[static_cast<std::size_t>(core.C[r - 1])];
         }
-
-        if (core.has_H[static_cast<std::size_t>(r)] && core.H[r] >= 0) {
-            coordinates[static_cast<std::size_t>(core.H[r])] =
-                kinematic_chain(Cprev, CA, N, core.geom.NH[r], core.geom.CaNH[r], core.geom.CCaNH[r]);
+        const Vec3* Nnext = nullptr;
+        Vec3 next_storage;
+        if (r < core.n_res - 1) {
+            next_storage = coordinates[static_cast<std::size_t>(core.N[r + 1])];
+            Nnext = &next_storage;
+        } else if (!core.is_thioether && core.has_cyclization) {
+            next_storage = coordinates[static_cast<std::size_t>(core.N[0])];
+            Nnext = &next_storage;
         }
-        attach_two_alpha_h(coordinates, core, r, C, N, CA);
-
-        switch (core.attach_type[static_cast<std::size_t>(r)]) {
-            case 1: {
-                const double sgn = core.chirality[r];
-                coordinates[static_cast<std::size_t>(core.CB[r])] =
-                    kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
-                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
-                break;
-            }
-            case 2: {
-                const double sgn = core.chirality[r];
-                coordinates[static_cast<std::size_t>(core.CB[r])] =
-                    kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
-                coordinates[static_cast<std::size_t>(core.CN[r])] =
-                    kinematic_chain(Cprev, CA, N, core.geom.NCm[r], core.geom.CaNCm[r], core.geom.CCaNCm[r]);
-                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
-                break;
-            }
-            case 3: {
-                const double sgn = core.chirality[r];
-                coordinates[static_cast<std::size_t>(core.CB[r])] =
-                    kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
-                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
-                break;
-            }
-            case 4: {
-                const double sgn = core.chirality[r];
-                coordinates[static_cast<std::size_t>(core.CB[r])] =
-                    kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
-                const Vec3 CB = coordinates[static_cast<std::size_t>(core.CB[r])];
-                coordinates[static_cast<std::size_t>(core.SG[r])] =
-                    kinematic_chain(N, CA, CB, core.geom.CbS[r], core.geom.CaCbS[r], state.thioether_chi[1]);
-                attach_alpha_h(coordinates, core, r, N, CA, CB, sgn);
-                break;
-            }
-            case 5:
-                coordinates[static_cast<std::size_t>(core.CN[r])] =
-                    kinematic_chain(Cprev, CA, N, core.geom.NCm[r], core.geom.CaNCm[r], core.geom.CCaNCm[r]);
-                break;
-            case 6: {
-                const double sgn = core.chirality[r];
-                coordinates[static_cast<std::size_t>(core.CB[r])] =
-                    kinematic_chain(C, N, CA, core.geom.CaCb[r], core.geom.NCaCb[r], core.geom.CNCaCb[r] * sgn);
-                attach_alpha_h(coordinates, core, r, N, CA, coordinates[static_cast<std::size_t>(core.CB[r])], sgn);
-                coordinates[static_cast<std::size_t>(core.CG[r])] =
-                    kinematic_chain(N, CA, coordinates[static_cast<std::size_t>(core.CB[r])],
-                                    core.geom.CbCg[r], core.geom.CaCbCg[r], core.geom.NCaCbCg[r] * sgn);
-                coordinates[static_cast<std::size_t>(core.CD[r])] =
-                    kinematic_chain(CA, coordinates[static_cast<std::size_t>(core.CB[r])],
-                                    coordinates[static_cast<std::size_t>(core.CG[r])],
-                                    core.geom.CgCd[r], core.geom.CbCgCd[r], core.geom.CaCbCgCd[r] * sgn);
-                break;
-            }
-            default:
-                break;
-        }
+        attach_residue_nonmainchain(coordinates, state, core, r, Cprev, Nnext);
     }
 }
 
@@ -252,6 +267,81 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(c
 std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const State& state, const Runtime& core)
 {
     return build_middle_root_coordinates(state, core);
+}
+
+std::vector<Vec3> build_middle_fragment_coordinates(const State& state,
+                                                    const Runtime& core,
+                                                    int first,
+                                                    int last)
+{
+    const int root = core.n_res / 2;
+    require(first >= 0 && first <= root && root <= last && last < core.n_res,
+            "Middle-fragment residue range must contain the middle root and stay inside the peptide");
+
+    std::vector<Vec3> coordinates(static_cast<std::size_t>(core.n_atoms));
+    const Vec3 root_N{};
+    const Mat3 incoming = identity();
+    coordinates[static_cast<std::size_t>(core.N[root])] = root_N;
+
+    Vec3 Cprev = root_N - mat_col(incoming, 0) * core.geom.CN[root - 1];
+    Mat3 rotation = incoming;
+    for (int r = root; r <= last; ++r) {
+        const Vec3 N = r == root ? root_N : Cprev + mat_col(rotation, 0) * core.geom.CN[r - 1];
+        coordinates[static_cast<std::size_t>(core.N[r])] = N;
+        rotation = mat_mul(mat_mul(rotation, core.T_CNCa[static_cast<std::size_t>(r)]),
+                           R(state.phi[static_cast<std::size_t>(r)]));
+        const Vec3 CA = N + mat_col(rotation, 0) * core.geom.NCa[r];
+        coordinates[static_cast<std::size_t>(core.CA[r])] = CA;
+        rotation = mat_mul(mat_mul(rotation, core.T_NCaC[static_cast<std::size_t>(r)]),
+                           R(state.psi[static_cast<std::size_t>(r)]));
+        Cprev = CA + mat_col(rotation, 0) * core.geom.CaC[r];
+        coordinates[static_cast<std::size_t>(core.C[r])] = Cprev;
+        if (r < last) {
+            rotation = mat_mul(mat_mul(rotation, core.T_CaCN[static_cast<std::size_t>(r)]),
+                               R(state.omega[static_cast<std::size_t>(r + 1)]));
+        }
+    }
+
+    const int following = last + 1 < core.n_res ? last + 1 : 0;
+    const Mat3 next_n_frame = mat_mul(mat_mul(rotation, core.T_CaCN[static_cast<std::size_t>(last)]),
+                                      R(state.omega[static_cast<std::size_t>(following)]));
+    const Vec3 virtual_Nnext = coordinates[static_cast<std::size_t>(core.C[last])] +
+                               mat_col(next_n_frame, 0) * core.geom.CN[last];
+
+    Vec3 next_N = root_N;
+    Mat3 next_frame = incoming;
+    for (int r = root - 1; r >= first; --r) {
+        const Vec3 C = next_N - mat_col(next_frame, 0) * core.geom.CN[r];
+        coordinates[static_cast<std::size_t>(core.C[r])] = C;
+        const Mat3 ca_c_step = mat_mul(core.T_CaCN[static_cast<std::size_t>(r)],
+                                       R(state.omega[static_cast<std::size_t>(r + 1)]));
+        const Mat3 ca_c_frame = mat_mul(next_frame, mat_transpose(ca_c_step));
+        const Vec3 CA = C - mat_col(ca_c_frame, 0) * core.geom.CaC[r];
+        coordinates[static_cast<std::size_t>(core.CA[r])] = CA;
+        const Mat3 n_ca_step = mat_mul(core.T_NCaC[static_cast<std::size_t>(r)],
+                                       R(state.psi[static_cast<std::size_t>(r)]));
+        const Mat3 n_ca_frame = mat_mul(ca_c_frame, mat_transpose(n_ca_step));
+        const Vec3 N = CA - mat_col(n_ca_frame, 0) * core.geom.NCa[r];
+        coordinates[static_cast<std::size_t>(core.N[r])] = N;
+        const Mat3 c_n_step = mat_mul(core.T_CNCa[static_cast<std::size_t>(r)],
+                                      R(state.phi[static_cast<std::size_t>(r)]));
+        next_frame = mat_mul(n_ca_frame, mat_transpose(c_n_step));
+        next_N = N;
+    }
+
+    const int preceding = first > 0 ? first - 1 : core.n_res - 1;
+    const Vec3 virtual_Cprev = coordinates[static_cast<std::size_t>(core.N[first])] -
+                               mat_col(next_frame, 0) * core.geom.CN[preceding];
+    for (int r = first; r <= last; ++r) {
+        const Vec3 residue_Cprev = r == first ? virtual_Cprev :
+            coordinates[static_cast<std::size_t>(core.C[r - 1])];
+        const Vec3 residue_Nnext = r == last ? virtual_Nnext :
+            coordinates[static_cast<std::size_t>(core.N[r + 1])];
+        const Vec3* next_pointer = &residue_Nnext;
+        if (r == core.n_res - 1 && (core.is_thioether || !core.has_cyclization)) next_pointer = nullptr;
+        attach_residue_nonmainchain(coordinates, state, core, r, residue_Cprev, next_pointer);
+    }
+    return coordinates;
 }
 
 double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core)

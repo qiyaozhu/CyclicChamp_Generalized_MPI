@@ -1,0 +1,169 @@
+{
+  "mode": "de_novo",
+  "sequence": [
+    "TRP",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "ALA",
+    "CYS"
+  ],
+  "d_positions": [],
+  "n_methyl_positions": [],
+  "cyclization": {
+    "type": "thioether",
+    "thioether_res": 12
+  },
+  "num_trajectories": 100,
+  "steps": 10000,
+  "seed": 2026,
+  "outdir": "../example_runs/de_novo_pdl1",
+  "write_pdb": true,
+  "write_trajectory": false,
+  "verbose": true,
+  "asset_dir": "../assets/v1",
+  "rama_cutoff": 12,
+  "ramp0": 1.5,
+  "weights": {
+    "cyc": 15,
+    "rep": 0.55,
+    "hbond": 10,
+    "rama": 0.1,
+    "omega": 0.2,
+    "thioether_dihedral": 1,
+    "target_reward": 10
+  },
+  "schedule": {
+    "t0": null,
+    "c": 30,
+    "b": 10,
+    "phi_psi_k0": 10,
+    "omega_k0": 3,
+    "thioether_chi_k0": 10,
+    "t0_coeff": {
+      "cyc": 2,
+      "rep": 5,
+      "hbond": 2,
+      "rama": 3,
+      "target_reward": 4
+    }
+  },
+  "criteria": {
+    "cyc": 1,
+    "rep_factor": 5,
+    "rama_factor": 8,
+    "hbond_count": 4,
+    "oversat": 0
+  },
+  "hbond": {
+    "penalty": 2,
+    "reward": 2
+  },
+  "thioether_closure": {
+    "w_S": 3,
+    "w_CP2": 1,
+    "w_CO": 1
+  },
+  "target_binding": {
+    "target_pdb": "PDL1_8ALX.pdb",
+    "target_residues": [
+      {
+        "chain": "A",
+        "residue": 35
+      },
+      {
+        "chain": "A",
+        "residue": 36
+      },
+      {
+        "chain": "A",
+        "residue": 37
+      },
+      {
+        "chain": "A",
+        "residue": 39
+      },
+      {
+        "chain": "A",
+        "residue": 44
+      },
+      {
+        "chain": "A",
+        "residue": 46
+      },
+      {
+        "chain": "A",
+        "residue": 47
+      },
+      {
+        "chain": "A",
+        "residue": 48
+      },
+      {
+        "chain": "A",
+        "residue": 49
+      },
+      {
+        "chain": "A",
+        "residue": 57
+      },
+      {
+        "chain": "A",
+        "residue": 94
+      },
+      {
+        "chain": "A",
+        "residue": 95
+      },
+      {
+        "chain": "A",
+        "residue": 96
+      },
+      {
+        "chain": "A",
+        "residue": 104
+      }
+    ],
+    "grid": {
+      "spacing": 1,
+      "padding": 15,
+      "bounds": null,
+      "sidechain_scale": 0.5,
+      "boundary_margin": 2,
+      "boundary_edge_penalty": 50
+    },
+    "reward": {
+      "radius": 8.5,
+      "sigma": 1.5,
+      "saturation_scale": 1,
+      "gate_center": 1,
+      "gate_width": 0.5
+    },
+    "criteria": {
+      "required_contact_fraction": 0.7,
+      "contact_strength_threshold": 0.7
+    },
+    "placement": {
+      "steps": 10000,
+      "temperature": 5,
+      "max_attempts": 1,
+      "translation_k0": 1,
+      "rotation_k0": 5,
+      "criteria": {
+        "required_contact_fraction": 0.7,
+        "contact_strength_threshold": 0.7
+      },
+      "move_probabilities": {
+        "torsion": 0.3,
+        "translation": 0.35,
+        "rotation": 0.35
+      }
+    }
+  }
+}

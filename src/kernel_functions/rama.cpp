@@ -31,11 +31,6 @@ double rama_residue_score(const State& state, const Runtime& core, int r)
     const double phi_deg = positive_mod(rad2deg(wrap_angle(phi)), 360.0);
     const double psi_deg = positive_mod(rad2deg(wrap_angle(psi)), 360.0);
     const auto offset = core.rama.offset_deg[static_cast<std::size_t>(r)];
-    const int i_map = mod_int(std::llround((phi_deg - offset[0]) * core.rama.inv_step_deg), 36);
-    const int j_map = mod_int(std::llround((psi_deg - offset[1]) * core.rama.inv_step_deg), 36);
-    if (!core.rama.map[static_cast<std::size_t>((r * 36 + i_map) * 36 + j_map)]) {
-        throw Error("Proposed state outside Rama space at residue " + std::to_string(r + 1));
-    }
     const double u = positive_mod((phi_deg - offset[0]) * core.rama.inv_step_deg, 36.0);
     const double v = positive_mod((psi_deg - offset[1]) * core.rama.inv_step_deg, 36.0);
     const int i = mod_int(static_cast<long long>(std::floor(u)), 36);

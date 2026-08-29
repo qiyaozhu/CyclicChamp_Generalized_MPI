@@ -461,12 +461,11 @@ static void push_geom_field(std::vector<double>& values, const std::vector<Resid
     for (std::size_t i = 0; i < geoms.size(); ++i) values[i] = geom_value(geoms[i], name);
 }
 
-Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_dir)
+Runtime build_runtime(const Model& model, const Config& config, const fs::path& asset_dir)
 {
     Runtime core;
     core.n_res = model.n_res;
     core.n_atoms = model.n_atoms;
-    core.sequence = model.sequence;
     core.has_cyclization = model.has_cyclization;
     core.is_thioether = model.is_thioether;
     core.thioether_res = model.thioether_res;
@@ -534,15 +533,11 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     // Load each distinct Rama table once, then expand it into residue-specific
     // packed arrays with active cutoffs and D-residue mirroring applied.
     core.rama.n_bins = 36;
-    core.rama.step = deg2rad(10.0);
-    core.rama.step_deg = 10.0;
     core.rama.inv_step_deg = 0.1;
-    core.rama.allowed_energy_cutoff.assign(static_cast<std::size_t>(n), 0.0);
     core.rama.map.assign(static_cast<std::size_t>(n * 36 * 36), 0);
     core.rama.coeff.assign(static_cast<std::size_t>(n * 36 * 36 * 16), 0.0);
     core.rama.offset_deg.resize(n); core.rama.phi_grid.resize(static_cast<std::size_t>(n * 36));
     core.rama.psi_grid.resize(static_cast<std::size_t>(n * 36)); core.rama.mirror.resize(n);
-    core.rama.source_file.resize(n); core.rama.resname.resize(n); core.rama.is_prepro.resize(n);
     core.rama.allowed_i.resize(n); core.rama.allowed_j.resize(n);
     std::map<std::string, RamaEntry> loaded_rama;
     for (int r = 0; r < n; ++r) {
@@ -557,12 +552,8 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         const std::vector<unsigned char> active_map =
             allowed_map_from_raw_score(e.raw_score, active_cutoff, e.n_bins);
         const bool rama_mirror = model.residues[static_cast<std::size_t>(r)].rama_mirror;
-        core.rama.allowed_energy_cutoff[static_cast<std::size_t>(r)] = active_cutoff;
         core.rama.offset_deg[static_cast<std::size_t>(r)] = e.offset_deg;
         core.rama.mirror[static_cast<std::size_t>(r)] = static_cast<unsigned char>(rama_mirror);
-        core.rama.source_file[static_cast<std::size_t>(r)] = e.source_file;
-        core.rama.resname[static_cast<std::size_t>(r)] = e.resname;
-        core.rama.is_prepro[static_cast<std::size_t>(r)] = static_cast<unsigned char>(e.is_prepro);
         for (int i = 0; i < 36; ++i) {
             core.rama.phi_grid[static_cast<std::size_t>(r * 36 + i)] = rama_mirror ? wrap_angle(-e.phi_grid[static_cast<std::size_t>(i)]) : e.phi_grid[static_cast<std::size_t>(i)];
             core.rama.psi_grid[static_cast<std::size_t>(r * 36 + i)] = rama_mirror ? wrap_angle(-e.psi_grid[static_cast<std::size_t>(i)]) : e.psi_grid[static_cast<std::size_t>(i)];
@@ -682,10 +673,8 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
         }
     }
     core.hbond.n_pairs = static_cast<int>(core.hbond.acceptorO.size());
-    core.hbond.max_hits = core.hbond.n_pairs;
 
     core.disulfide.n_pairs = static_cast<int>(model.disulfides_1based.size());
-    core.disulfide.pairs_1based = model.disulfides_1based;
     core.disulfide.cbcb_means = {12.445, 15.327, 14.0};
     const std::array<double, 3> sds{1.1737973, 2.1955666, 0.3535534};
     const std::array<double, 3> weights{10.8864116, 33.5711622, 0.2658681};
@@ -713,35 +702,45 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     if (model.is_thioether) require(core.thioether_potential.enabled, "Thioether potential asset is required for thioether cyclization");
     core.thioether_closure = {config.thioether_closure_w_s, config.thioether_closure_w_cp2, config.thioether_closure_w_co};
 
-    if (!config.weights.hbond) {
-        if (!model.disulfides_1based.empty()) config.weights.hbond = 5.0;
-        else if (model.is_thioether) config.weights.hbond = 15.0;
-        else config.weights.hbond = 10.0;
-    }
-    if (!config.criteria.hbond_count) {
+    double hbond_weight = 10.0;
+    if (config.weights.hbond) hbond_weight = *config.weights.hbond;
+    else if (!model.disulfides_1based.empty()) hbond_weight = 5.0;
+    else if (model.is_thioether) hbond_weight = 15.0;
+
+    int hbond_count = config.criteria.hbond_count.value_or(-1);
+    if (hbond_count < 0) {
         const int donor_h = static_cast<int>(hbidx.donorH.size());
-        config.criteria.hbond_count = std::max(static_cast<int>(std::llround(static_cast<double>(donor_h) / 3.0)) -
-                                                   static_cast<int>(model.disulfides_1based.size()),
-                                               0);
+        hbond_count = std::max(
+            static_cast<int>(std::llround(static_cast<double>(donor_h) / 3.0)) -
+                static_cast<int>(model.disulfides_1based.size()),
+            0);
     }
-    if (*config.weights.hbond == 0.0 || *config.criteria.hbond_count <= 0) config.criteria.hbond_count = 0;
-    if (!model.has_cyclization || config.weights.cyc == 0.0) config.criteria.cyc = std::numeric_limits<double>::infinity();
-    if (config.weights.rep == 0.0) config.criteria.rep_factor = std::numeric_limits<double>::infinity();
-    if (config.weights.rama == 0.0) config.criteria.rama_factor = std::numeric_limits<double>::infinity();
-    if (config.weights.disulfide == 0.0) config.criteria.disulfide = std::numeric_limits<double>::infinity();
+    if (hbond_weight == 0.0 || hbond_count <= 0) hbond_count = 0;
+
+    const double cyc_criterion = (!model.has_cyclization || config.weights.cyc == 0.0)
+        ? std::numeric_limits<double>::infinity() : config.criteria.cyc;
+    const double rep_factor = config.weights.rep == 0.0
+        ? std::numeric_limits<double>::infinity() : config.criteria.rep_factor;
+    const double rama_factor = config.weights.rama == 0.0
+        ? std::numeric_limits<double>::infinity() : config.criteria.rama_factor;
+    const double disulfide_criterion = config.weights.disulfide == 0.0
+        ? std::numeric_limits<double>::infinity()
+        : config.criteria.disulfide.value_or(
+              model.disulfides_1based.empty() ? std::numeric_limits<double>::infinity() : -6.0);
 
     const double cyc_weight = model.has_cyclization ? config.weights.cyc : 0.0;
-    core.weights = {cyc_weight, config.weights.rep, *config.weights.hbond, config.weights.rama,
-                    config.weights.omega, config.weights.thioether_dihedral, config.weights.disulfide};
+    core.weights = {cyc_weight, config.weights.rep, hbond_weight, config.weights.rama,
+                    config.weights.omega, config.weights.thioether_dihedral,
+                    config.weights.disulfide};
     core.compute_cyc = model.has_cyclization && config.weights.cyc != 0.0;
     core.compute_rep = config.weights.rep != 0.0;
-    core.compute_hbond = *config.weights.hbond != 0.0 && *config.criteria.hbond_count > 0;
+    core.compute_hbond = hbond_weight != 0.0 && hbond_count > 0;
     core.compute_rama = config.weights.rama != 0.0;
     core.compute_omega = config.weights.omega != 0.0;
     core.compute_thioether = model.is_thioether && config.weights.thioether_dihedral != 0.0;
     core.compute_disulfide = config.weights.disulfide != 0.0 && !model.disulfides_1based.empty();
-    core.criteria = {config.criteria.cyc, config.criteria.rep_factor * model.n_res, config.criteria.rama_factor * model.n_res,
-                     *config.criteria.hbond_count, config.criteria.oversat, *config.criteria.disulfide};
+    core.criteria = {cyc_criterion, rep_factor * model.n_res, rama_factor * model.n_res,
+                     hbond_count, config.criteria.oversat, disulfide_criterion};
 
     // Precompute the annealing schedule so the inner proposal loop only indexes
     // flat vectors for move radii, ramp values, and temperatures.
@@ -753,10 +752,14 @@ Runtime build_runtime(const Model& model, Config& config, const fs::path& asset_
     core.schedule.thioether_chi_threshold.resize(static_cast<std::size_t>(config.steps));
     core.schedule.ramp.resize(static_cast<std::size_t>(config.steps));
     core.schedule.temp.resize(static_cast<std::size_t>(config.steps));
+    const double target_reward_t0 = config.target_binding_configured
+        ? config.weights.target_reward * config.schedule.t0_coeff_target_reward
+        : 0.0;
     double t0 = optional_or(config.schedule.t0, cyc_weight * config.schedule.t0_coeff_cyc +
                                                     config.weights.rep * config.schedule.t0_coeff_rep * model.n_res +
-                                                    *config.weights.hbond * config.schedule.t0_coeff_hbond +
-                                                    config.weights.rama * config.schedule.t0_coeff_rama * model.n_res);
+                                                    hbond_weight * config.schedule.t0_coeff_hbond +
+                                                    config.weights.rama * config.schedule.t0_coeff_rama * model.n_res +
+                                                    target_reward_t0);
     core.schedule.t0 = t0;
     for (int s = 1; s <= config.steps; ++s) {
         const double scale = 1.0 / (1.0 + config.schedule.b * static_cast<double>(s) / config.steps);

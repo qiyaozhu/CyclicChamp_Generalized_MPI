@@ -1,12 +1,12 @@
 build/
 run_*output/
 test_run*/
+analysis_outputs/
 .DS_Store
 __pycache__/
 *.pyc
+*.ccgrid
 analyze*.py
 *.sh
 *.sbatch
 *.xml
-*.py
-!tools/build_rama_tables.py

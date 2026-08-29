@@ -31,11 +31,9 @@ struct Value {
     bool is_object() const { return type == Type::Object; }
 
     const Value* find(const std::string& key) const;
-    const Value& at(const std::string& key) const;
 };
 
 Value parse(const std::string& text);
-std::string dump(const Value& value, int indent = 0);
 
 std::string as_string(const Value& value, const std::string& label);
 double as_number(const Value& value, const std::string& label);

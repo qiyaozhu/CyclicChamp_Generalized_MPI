@@ -22,40 +22,6 @@ const Vec3& native_coord(const NativeReference& native_ref, int atom_index, cons
     return native_ref.model_coordinates[static_cast<std::size_t>(atom_index)];
 }
 
-std::array<double, 2> nearest_allowed_rama(double phi, double psi, const Runtime& core, int r)
-{
-    const auto& ii = core.rama.allowed_i[static_cast<std::size_t>(r)];
-    const auto& jj = core.rama.allowed_j[static_cast<std::size_t>(r)];
-    require(!ii.empty(), "Rama map has no allowed bins for residue " + std::to_string(r + 1));
-    double best_dist = std::numeric_limits<double>::infinity();
-    std::array<double, 2> best{core.rama.phi_grid[static_cast<std::size_t>(r * 36 + ii.front())],
-                               core.rama.psi_grid[static_cast<std::size_t>(r * 36 + jj.front())]};
-    for (std::size_t k = 0; k < ii.size(); ++k) {
-        const double cand_phi = core.rama.phi_grid[static_cast<std::size_t>(r * 36 + ii[k])];
-        const double cand_psi = core.rama.psi_grid[static_cast<std::size_t>(r * 36 + jj[k])];
-        const double dphi = wrap_angle(cand_phi - phi);
-        const double dpsi = wrap_angle(cand_psi - psi);
-        const double dist = dphi * dphi + dpsi * dpsi;
-        if (dist < best_dist) {
-            best_dist = dist;
-            best = {cand_phi, cand_psi};
-        }
-    }
-    return best;
-}
-
-void project_rama_if_needed(State& state, const Runtime& core, int r)
-{
-    double& phi = state.phi[static_cast<std::size_t>(r)];
-    double& psi = state.psi[static_cast<std::size_t>(r)];
-    phi = wrap_angle(phi);
-    psi = wrap_angle(psi);
-    if (rama_allowed(phi, psi, core, r)) return;
-    const auto nearest = nearest_allowed_rama(phi, psi, core, r);
-    phi = nearest[0];
-    psi = nearest[1];
-}
-
 State wrap_state(State state)
 {
     for (double& x : state.phi) x = wrap_angle(x);
@@ -63,6 +29,77 @@ State wrap_state(State state)
     for (double& x : state.omega) x = wrap_angle(x);
     for (double& x : state.thioether_chi) x = wrap_angle(x);
     return state;
+}
+
+void propose_omega_torsion(State& out,
+                           const State& state,
+                           const Runtime& core,
+                           int r,
+                           double omega_threshold,
+                           double omega_nsub_threshold,
+                           Rng& rng,
+                           OmegaProposalPolicy omega_policy)
+{
+    const double threshold = core.is_nsub[static_cast<std::size_t>(r)]
+                                 ? omega_nsub_threshold
+                                 : omega_threshold;
+    double delta = (2.0 * rng.uniform() - 1.0) * threshold;
+    double cand = wrap_angle(state.omega[static_cast<std::size_t>(r)] + delta);
+    if (omega_policy == OmegaProposalPolicy::Unconstrained) {
+        out.omega[static_cast<std::size_t>(r)] = cand;
+        return;
+    }
+    int tries = 0;
+    while (std::abs(wrap_angle(cand - state.omega_target[static_cast<std::size_t>(r)])) >
+               state.omega_bound[static_cast<std::size_t>(r)] &&
+           tries < 10) {
+        delta *= -0.8;
+        cand = wrap_angle(state.omega[static_cast<std::size_t>(r)] + delta);
+        ++tries;
+    }
+    if (std::abs(wrap_angle(cand - state.omega_target[static_cast<std::size_t>(r)])) <=
+        state.omega_bound[static_cast<std::size_t>(r)]) {
+        out.omega[static_cast<std::size_t>(r)] = cand;
+    }
+}
+
+void propose_residue_torsions(State& out,
+                              const State& state,
+                              const Runtime& core,
+                              int r,
+                              double phi_psi_radius,
+                              double omega_threshold,
+                              double omega_nsub_threshold,
+                              Rng& rng,
+                              RamaProposalPolicy rama_policy,
+                              OmegaProposalPolicy omega_policy)
+{
+    const double theta = kTwoPi * rng.uniform();
+    const double rho = phi_psi_radius * std::sqrt(rng.uniform());
+    double dphi = rho * std::cos(theta);
+    double dpsi = rho * std::sin(theta);
+    double cand_phi = wrap_angle(state.phi[static_cast<std::size_t>(r)] + dphi);
+    double cand_psi = wrap_angle(state.psi[static_cast<std::size_t>(r)] + dpsi);
+    int tries = 0;
+    if (rama_policy == RamaProposalPolicy::ScoreOnly) {
+        out.phi[static_cast<std::size_t>(r)] = cand_phi;
+        out.psi[static_cast<std::size_t>(r)] = cand_psi;
+    } else {
+        while (!rama_allowed(cand_phi, cand_psi, core, r) && tries < 20) {
+            dphi *= -0.8;
+            dpsi *= -0.8;
+            cand_phi = wrap_angle(state.phi[static_cast<std::size_t>(r)] + dphi);
+            cand_psi = wrap_angle(state.psi[static_cast<std::size_t>(r)] + dpsi);
+            ++tries;
+        }
+        if (rama_allowed(cand_phi, cand_psi, core, r)) {
+            out.phi[static_cast<std::size_t>(r)] = cand_phi;
+            out.psi[static_cast<std::size_t>(r)] = cand_psi;
+        }
+    }
+
+    propose_omega_torsion(out, state, core, r, omega_threshold,
+                          omega_nsub_threshold, rng, omega_policy);
 }
 } // namespace
 
@@ -190,10 +227,14 @@ State native_state_from_reference(const NativeReference& native_ref, const Runti
         }
         const bool is_nsub = core.is_nsub[static_cast<std::size_t>(r)] != 0;
         const bool is_pro = core.is_pro[static_cast<std::size_t>(r)] != 0;
-        const OmegaClamp clamped = clamp_omega_to_allowed(omega, is_nsub, is_pro);
-        state.omega[static_cast<std::size_t>(r)] = clamped.omega;
-        state.omega_target[static_cast<std::size_t>(r)] = clamped.target;
-        state.omega_bound[static_cast<std::size_t>(r)] = clamped.bound;
+        const OmegaClamp basin = clamp_omega_to_allowed(omega, is_nsub, is_pro);
+        // Native perturbation preserves the measured omega exactly. The basin
+        // metadata remains available for diagnostics, but perturbation SA uses
+        // unconstrained omega proposals and the omega energy supplies the only
+        // preference for cis/trans geometry.
+        state.omega[static_cast<std::size_t>(r)] = omega;
+        state.omega_target[static_cast<std::size_t>(r)] = basin.target;
+        state.omega_bound[static_cast<std::size_t>(r)] = basin.bound;
     }
 
     if (core.is_thioether) {
@@ -204,94 +245,80 @@ State native_state_from_reference(const NativeReference& native_ref, const Runti
         const Vec3& SG = native_coord(native_ref, core.SG[r], "thioether SG");
         const Vec3& CB = native_coord(native_ref, core.CB[r], "thioether CB");
         const Vec3& CA = native_coord(native_ref, core.CA[r], "thioether CA");
+        const Vec3& N = native_coord(native_ref, core.N[r], "thioether N");
         state.thioether_chi = {
             wrap_angle(torsion(SG, CP2, CO, N1, true)),
-            wrap_angle(torsion(N1, CA, CB, SG)),
-            wrap_angle(torsion(CA, CB, SG, CP2)),
-            wrap_angle(torsion(CB, SG, CP2, CO))
+            wrap_angle(torsion(N, CA, CB, SG, true)),
+            wrap_angle(torsion(CA, CB, SG, CP2, true)),
+            wrap_angle(torsion(CB, SG, CP2, CO, true))
         };
     }
 
-    for (int r = 0; r < core.n_res; ++r) project_rama_if_needed(state, core, r);
     return wrap_state(std::move(state));
 }
 
-State initialize_perturbed_state(const State& native_state, const Runtime& core, double perturb_deg, Rng& rng)
+State initialize_perturbed_state(const State& native_state,
+                                 const Runtime& core,
+                                 double perturb_deg,
+                                 Rng& rng,
+                                 bool perturb_thioether)
 {
     State state = native_state;
     const double radius = deg2rad(perturb_deg);
     for (int r = 0; r < core.n_res; ++r) {
-        project_rama_if_needed(state, core, r);
-        const double base_phi = state.phi[static_cast<std::size_t>(r)];
-        const double base_psi = state.psi[static_cast<std::size_t>(r)];
-        bool accepted = false;
-        for (int tries = 0; tries < 100; ++tries) {
-            const double dphi = (2.0 * rng.uniform() - 1.0) * radius;
-            const double dpsi = (2.0 * rng.uniform() - 1.0) * radius;
-            const double phi = wrap_angle(base_phi + dphi);
-            const double psi = wrap_angle(base_psi + dpsi);
-            if (rama_allowed(phi, psi, core, r)) {
-                state.phi[static_cast<std::size_t>(r)] = phi;
-                state.psi[static_cast<std::size_t>(r)] = psi;
-                accepted = true;
-                break;
-            }
-        }
-        if (!accepted) {
-            state.phi[static_cast<std::size_t>(r)] = base_phi;
-            state.psi[static_cast<std::size_t>(r)] = base_psi;
+        state.phi[static_cast<std::size_t>(r)] = wrap_angle(
+            state.phi[static_cast<std::size_t>(r)] + (2.0 * rng.uniform() - 1.0) * radius);
+        state.psi[static_cast<std::size_t>(r)] = wrap_angle(
+            state.psi[static_cast<std::size_t>(r)] + (2.0 * rng.uniform() - 1.0) * radius);
+    }
+    if (perturb_thioether) {
+        for (double& chi : state.thioether_chi) {
+            chi = wrap_angle(chi + (2.0 * rng.uniform() - 1.0) * radius);
         }
     }
     return wrap_state(std::move(state));
 }
 
-State propose_state_move(const State& state, const Runtime& core, int step_index, Rng& rng)
+State propose_state_move(const State& state,
+                         const Runtime& core,
+                         int step_index,
+                         Rng& rng,
+                         RamaProposalPolicy rama_policy,
+                         OmegaProposalPolicy omega_policy)
 {
-    State out = state;
     const double phi_psi_radius = core.schedule.phi_psi_radius[static_cast<std::size_t>(step_index)];
     const double omega_threshold = core.schedule.omega_threshold[static_cast<std::size_t>(step_index)];
     const double omega_nsub_threshold = core.schedule.omega_nsub_threshold[static_cast<std::size_t>(step_index)];
     const double thioether_chi_threshold = core.schedule.thioether_chi_threshold[static_cast<std::size_t>(step_index)];
+    State out = state;
     for (int r = 0; r < core.n_res; ++r) {
-        const double theta = kTwoPi * rng.uniform();
-        const double rho = phi_psi_radius * std::sqrt(rng.uniform());
-        double dphi = rho * std::cos(theta);
-        double dpsi = rho * std::sin(theta);
-        double cand_phi = wrap_angle(state.phi[static_cast<std::size_t>(r)] + dphi);
-        double cand_psi = wrap_angle(state.psi[static_cast<std::size_t>(r)] + dpsi);
-        int tries = 0;
-        while (!rama_allowed(cand_phi, cand_psi, core, r) && tries < 20) {
-            dphi *= -0.8;
-            dpsi *= -0.8;
-            cand_phi = wrap_angle(state.phi[static_cast<std::size_t>(r)] + dphi);
-            cand_psi = wrap_angle(state.psi[static_cast<std::size_t>(r)] + dpsi);
-            ++tries;
-        }
-        if (rama_allowed(cand_phi, cand_psi, core, r)) {
-            out.phi[static_cast<std::size_t>(r)] = cand_phi;
-            out.psi[static_cast<std::size_t>(r)] = cand_psi;
-        }
-
-        double threshold = core.is_nsub[static_cast<std::size_t>(r)] ? omega_nsub_threshold : omega_threshold;
-        double delta = (2.0 * rng.uniform() - 1.0) * threshold;
-        double cand = wrap_angle(state.omega[static_cast<std::size_t>(r)] + delta);
-        tries = 0;
-        while (std::abs(wrap_angle(cand - state.omega_target[static_cast<std::size_t>(r)])) >
-                   state.omega_bound[static_cast<std::size_t>(r)] &&
-               tries < 10) {
-            delta *= -0.8;
-            cand = wrap_angle(state.omega[static_cast<std::size_t>(r)] + delta);
-            ++tries;
-        }
-        if (std::abs(wrap_angle(cand - state.omega_target[static_cast<std::size_t>(r)])) <=
-            state.omega_bound[static_cast<std::size_t>(r)]) {
-            out.omega[static_cast<std::size_t>(r)] = cand;
-        }
+        propose_residue_torsions(out, state, core, r, phi_psi_radius,
+                                 omega_threshold, omega_nsub_threshold, rng,
+                                 rama_policy, omega_policy);
     }
     if (core.is_thioether) {
         for (double& chi : out.thioether_chi) {
             chi = wrap_angle(chi + (2.0 * rng.uniform() - 1.0) * thioether_chi_threshold);
         }
+    }
+    return out;
+}
+
+State propose_residue_torsion_move(const State& state,
+                                   const Runtime& core,
+                                   std::span<const int> residues,
+                                   double phi_psi_radius,
+                                   double omega_threshold,
+                                   double omega_nsub_threshold,
+                                   Rng& rng)
+{
+    State out = state;
+    for (const int r : residues) {
+        require(r >= 0 && r < core.n_res, "Torsion proposal residue index is out of range");
+        propose_residue_torsions(out, state, core, r, phi_psi_radius,
+                                 omega_threshold, omega_nsub_threshold, rng,
+                                 RamaProposalPolicy::EnforceAllowed,
+                                 OmegaProposalPolicy::EnforceBounds);
     }
     return out;
 }

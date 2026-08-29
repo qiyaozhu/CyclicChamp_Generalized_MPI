@@ -332,12 +332,12 @@ void add_atom(Model& model, Idx* idx, const std::string& field, const std::strin
     else if (field == "CD") idx->CD = atom_index;
 }
 
-std::map<std::string, std::array<double, 2>> load_atom_properties(const fs::path& asset_dir)
+AtomProperties load_atom_properties_impl(const fs::path& asset_dir)
 {
     const fs::path path = asset_dir / "Residue_types" / "atom_properties.txt";
     std::ifstream in(path);
     if (!in) throw Error("Missing atom properties file: " + path.string());
-    std::map<std::string, std::array<double, 2>> props;
+    AtomProperties props;
     std::string line;
     while (std::getline(in, line)) {
         line = trim(line);
@@ -380,20 +380,23 @@ std::vector<std::vector<int>> all_pairs_distances(const std::vector<std::vector<
 }
 } // namespace
 
+AtomProperties load_atom_properties(const fs::path& asset_dir)
+{
+    return load_atom_properties_impl(asset_dir);
+}
+
 Model build_model(const Config& config, const fs::path& asset_dir)
 {
     Model model;
     const ResolvedResidues resolved = resolve_residue_inputs(config);
     model.sequence = resolved.internal_sequence;
-    model.input_sequence = resolved.input_sequence;
-    model.backbone_sequence = resolved.backbone_sequence;
     model.output_sequence = resolved.output_sequence;
-    model.is_d = resolved.is_d;
-    model.is_nsub = resolved.is_nsub;
     model.n_res = static_cast<int>(model.sequence.size());
-    require(model.n_res >= 4, "At least four residues are required");
+    require(model.n_res >= (config.target_binding_configured ? 3 : 4),
+            config.target_binding_configured ? "Target binding requires at least three residues"
+                                             : "At least four residues are required");
     const std::string cyclization = upper(config.cyclization_type);
-    model.has_cyclization = cyclization != "NONE" && cyclization != "LINEAR";
+    model.has_cyclization = cyclization != "NONE";
     model.is_thioether = cyclization == "THIOETHER";
     model.disulfides_1based = config.disulfides;
 
