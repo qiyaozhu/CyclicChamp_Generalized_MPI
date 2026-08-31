@@ -30,7 +30,7 @@ void test_config_defaults()
     check_close(cfg.schedule.t0_coeff_target_reward, 2.0, 1e-14,
                 "default target reward temperature coefficient");
     check(!cfg.target_binding_configured, "target binding should be absent by default");
-    check_close(cfg.target_binding.required_contact_fraction, 0.6, 1e-14,
+    check_close(cfg.target_binding.required_contact_fraction, 0.7, 1e-14,
                 "default target contact fraction criterion");
     check_close(cfg.target_binding.contact_strength_threshold, 0.7, 1e-14,
                 "default target contact saturation threshold");
@@ -44,9 +44,13 @@ void test_config_defaults()
     check(std::abs(cfg.target_binding.placement.temperature - 5.0) < 1e-14,
           "default target placement temperature");
     check(cfg.target_binding.placement.max_attempts == 1, "default target placement attempts");
-    check_close(cfg.target_binding.placement.required_contact_fraction, 0.5, 1e-14,
+    check_close(cfg.target_binding.reward.radius, 8.5, 1e-14,
+                "default target reward radius");
+    check_close(cfg.target_binding.reward.sigma, 1.5, 1e-14,
+                "default target reward sigma");
+    check_close(cfg.target_binding.placement.required_contact_fraction, 0.7, 1e-14,
                 "default placement contact fraction");
-    check_close(cfg.target_binding.placement.contact_strength_threshold, 0.6, 1e-14,
+    check_close(cfg.target_binding.placement.contact_strength_threshold, 0.7, 1e-14,
                 "default placement contact threshold");
     check(std::abs(cfg.target_binding.placement.translation_k0 - 1.0) < 1e-14,
           "default target placement translation radius");
@@ -170,6 +174,18 @@ void test_config_defaults()
     check(perturb.perturbation.rmsd &&
               std::abs(perturb.perturbation.rmsd->maximum - 0.8) < 1e-14,
           "perturbation RMSD criterion parse");
+
+    cc::Config default_rmsd = cc::parse_config_json(R"json({
+      "mode": "native_perturbation",
+      "perturbation": {"native_pdb": "native.pdb", "rmsd": {}}
+    })json");
+    cc::validate_config(default_rmsd);
+    check(default_rmsd.perturbation.rmsd.has_value(),
+          "RMSD should be enabled when its object is present");
+    check_close(default_rmsd.perturbation.rmsd->weight, 300.0, 1e-14,
+                "default RMSD weight");
+    check_close(default_rmsd.perturbation.rmsd->maximum, 2.0, 1e-14,
+                "default RMSD maximum");
 
     cc::Config mapped = cc::parse_config_json(R"json({
       "mode":"amide_to_thioether_perturbation",

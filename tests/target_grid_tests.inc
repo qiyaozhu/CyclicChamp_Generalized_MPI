@@ -495,7 +495,12 @@ void test_target_reward_and_exclusions(const fs::path& asset_dir)
     cc::TargetScoreResult score = cc::score_target_binding(cc::view_target_grid(grid), config.target_binding,
                                                            model, coordinates);
     double accumulation = 0.0;
-    for (double d : ca_distances) accumulation += std::exp(-0.5 * std::pow((d - 6.0) / 2.0, 2));
+    for (double d : ca_distances) {
+        accumulation += std::exp(-0.5 * std::pow(
+            (d - config.target_binding.reward.radius) /
+                config.target_binding.reward.sigma,
+            2));
+    }
     check_close(score.target_reward, -(1.0 - std::exp(-accumulation)), 1e-10,
                 "target reward Gaussian shell and saturation");
     check_close(score.target_rep, 0.0, 1e-12, "zero target grid should have zero target repulsion");
@@ -530,7 +535,10 @@ void test_target_reward_and_exclusions(const fs::path& asset_dir)
     score = cc::score_target_binding(cc::view_target_grid(grid), config.target_binding, model, coordinates);
     accumulation = 0.0;
     for (double d : ca_distances) {
-        accumulation += std::exp(-0.5 * std::pow((d - 6.0) / 2.0, 2)) * std::exp(-2.0);
+        accumulation += std::exp(-0.5 * std::pow(
+            (d - config.target_binding.reward.radius) /
+                config.target_binding.reward.sigma,
+            2)) * std::exp(-2.0);
     }
     check_close(score.target_reward, -(1.0 - std::exp(-accumulation)), 1e-9, "soft target-repulsion reward gate");
     check(score.contact_count == 1, "target scoring should report the selected target count");

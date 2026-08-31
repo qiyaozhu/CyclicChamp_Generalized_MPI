@@ -76,8 +76,8 @@ struct TargetGridConfig {
 };
 
 struct TargetRewardConfig {
-    double radius = 6.0;
-    double sigma = 2.0;
+    double radius = 8.5;
+    double sigma = 1.5;
     double saturation_scale = 1.0;
     double gate_center = 1.0;
     double gate_width = 0.5;
@@ -95,8 +95,8 @@ struct TargetPlacementConfig {
     int max_attempts = 1;
     double translation_k0 = 1.0;
     double rotation_k0 = 5.0 * kPi / 180.0;
-    double required_contact_fraction = 0.5;
-    double contact_strength_threshold = 0.6;
+    double required_contact_fraction = 0.7;
+    double contact_strength_threshold = 0.7;
     TargetPlacementMoveProbabilities move_probabilities;
 };
 
@@ -105,7 +105,7 @@ struct TargetBindingConfig {
     std::vector<TargetResidueSelector> target_residues;
     TargetGridConfig grid;
     TargetRewardConfig reward;
-    double required_contact_fraction = 0.6;
+    double required_contact_fraction = 0.7;
     double contact_strength_threshold = 0.7;
     TargetPlacementConfig placement;
     bool placement_configured = false;
@@ -113,7 +113,7 @@ struct TargetBindingConfig {
 
 struct RmsdConfig {
     double weight = 300.0;
-    double maximum = 1.0;
+    double maximum = 2.0;
 };
 
 struct PerturbationConfig {
