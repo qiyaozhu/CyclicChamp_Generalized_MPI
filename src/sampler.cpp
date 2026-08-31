@@ -1,4 +1,5 @@
-// Simulated annealing trajectory orchestration for all workflow modes.
+// Executes one full-chain simulated-annealing trajectory for any supported workflow mode. Each proposal rebuilds
+// the peptide, evaluates active backbone, target, and RMSD terms, and uses their weighted total for acceptance.
 #include "sampler.hpp"
 
 #include "config.hpp"
@@ -23,6 +24,8 @@ namespace fs = std::filesystem;
 namespace {
 constexpr std::uint64_t kNativePerturbationSeedStream = 1;
 
+// Internal records and output helpers keep candidate selection, trajectory traces, and failure reporting independent
+// of whether initialization came from de novo placement or a native structure.
 struct EvaluatedState {
     std::vector<Vec3> coordinates;
     Scores scores;
@@ -156,6 +159,7 @@ TrajectoryResult finalize_failed_initialization(
     return result;
 }
 
+// Optional criteria adapters make inactive target and RMSD checks disappear from the common criteria evaluator.
 std::optional<double> rmsd_maximum(const Config& config)
 {
     if (!config.perturbation.rmsd) return std::nullopt;
@@ -173,6 +177,8 @@ std::optional<TargetCriterionState> target_criterion(
                                 target->enforce_contact_criteria};
 }
 
+// Every state follows the same evaluation path: internal-coordinate build, backbone scoring, optional rigid pose and
+// target terms, then optional native RMSD. The returned coordinates are always in the scoring/output frame.
 EvaluatedState evaluate_state(
     const State& state,
     const Config& config,
@@ -203,12 +209,15 @@ EvaluatedState evaluate_state(
     return evaluation;
 }
 
+// Standard Metropolis acceptance always accepts downhill moves and thermally samples uphill moves.
 bool metropolis_accept(double current_total, double proposed_total, double temperature, Rng& rng)
 {
     if (proposed_total <= current_total) return true;
     return rng.uniform() <= std::exp((current_total - proposed_total) / temperature);
 }
 
+// The shared full-chain engine tracks the best passing candidate separately from the best objective observed. This
+// preserves a useful diagnostic structure when no sampled state satisfies every final criterion.
 TrajectoryResult run_full_chain_sa(
     int trajectory_id,
     const Config& config,
@@ -295,6 +304,8 @@ TrajectoryResult run_full_chain_sa(
 }
 } // namespace
 
+// De novo trajectories either start directly from a random full-chain state or first place a middle fragment against
+// the target. Successful placement supplies the fixed rigid pose used by the subsequent full-chain torsion search.
 TrajectoryResult run_trajectory(int trajectory_id,
                                 const Config& config,
                                 const Model& model,
@@ -340,6 +351,8 @@ TrajectoryResult run_trajectory(int trajectory_id,
         "FULL_CHAIN_INITIALIZATION", "FULL_CHAIN_SA_ACCEPTED", start);
 }
 
+// Perturbation trajectories preserve the reference target-relative pose, initialize near extracted native torsions,
+// and use unconstrained Rama/omega proposals while the same energy model guides refinement.
 TrajectoryResult run_perturbation_trajectory(
     int trajectory_id,
     const Config& config,

@@ -1,4 +1,5 @@
-// Portable little-endian target-grid cache serialization and cache lifecycle.
+// Serializes target grids to a portable cache and validates them when reloaded. Atomic writes and source/config
+// fingerprints prevent workers from consuming partial or scientifically incompatible voxel data.
 #include "target_grid.hpp"
 
 #include "target_grid_codec.hpp"
@@ -18,6 +19,8 @@ namespace {
 
 constexpr std::array<char, 8> kMagic{'C', 'C', 'G', 'R', 'I', 'D', '2', '\0'};
 
+// Streaming little-endian readers and writers update the same FNV-1a checksum as bytes pass through, avoiding a
+// second in-memory copy of potentially large voxel payloads.
 class CacheWriter {
 public:
     explicit CacheWriter(const std::filesystem::path& path) : out_(path, std::ios::binary | std::ios::trunc)
@@ -161,6 +164,8 @@ private:
 
 } // namespace
 
+// Write to a unique temporary path and rename only after the checksum footer is durable, so interrupted builds never
+// leave a cache that appears complete.
 void write_target_grid_cache(const TargetGridData& grid, const std::filesystem::path& path)
 {
     require(grid.values.size() == grid.value_count(), "Target grid payload size does not match metadata");
@@ -186,6 +191,7 @@ void write_target_grid_cache(const TargetGridData& grid, const std::filesystem::
     }
 }
 
+// Validate framing, schema, semantic metadata, payload size, checksum, and requested cache key before accepting data.
 TargetGridData read_target_grid_cache(const std::filesystem::path& path,
                                       std::uint64_t expected_cache_key)
 {
@@ -224,6 +230,7 @@ TargetGridData read_target_grid_cache(const std::filesystem::path& path,
     return grid;
 }
 
+// Reuse a compatible cache when possible; otherwise record why it was rejected and rebuild it from the source PDB.
 TargetGridCacheResult load_or_build_target_grid(const std::filesystem::path& pdb_path,
                                                 const TargetBindingConfig& config,
                                                 const Model& model,

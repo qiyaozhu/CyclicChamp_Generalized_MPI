@@ -1,4 +1,5 @@
-// Canonical user configuration and command-line option types.
+// Defines the canonical user-facing configuration and command-line option types. The parsed values in
+// these structures are resolved and validated before model or runtime construction begins.
 #pragma once
 
 #include "math_types.hpp"
@@ -11,12 +12,14 @@
 
 namespace cc {
 
+// Workflow selection and the capabilities derived from it.
 enum class RunMode {
     DeNovo,
     NativePerturbation,
     AmideToThioetherPerturbation,
 };
 
+// Mode-derived runtime capabilities, computed only after canonical validation.
 struct RunSpecification {
     RunMode mode = RunMode::DeNovo;
     bool perturbation = false;
@@ -25,6 +28,7 @@ struct RunSpecification {
     bool preserve_target_pose = false;
     bool rmsd = false;
 };
+// Weights applied when raw energy terms are combined into the SA objective.
 struct Weights {
     double cyc = 10.0;
     double rep = 0.55;
@@ -36,6 +40,7 @@ struct Weights {
     double target_reward = 10.0;
 };
 
+// Cooling and proposal-radius schedules shared by all full-chain workflows.
 struct ScheduleConfig {
     std::optional<double> t0;
     double c = 60.0;
@@ -51,6 +56,7 @@ struct ScheduleConfig {
     double t0_coeff_target_reward = 2.0;
 };
 
+// Final acceptance thresholds, evaluated on raw rather than weighted scores.
 struct Criteria {
     double cyc = 1.0;
     double rep_factor = 4.0;
@@ -60,6 +66,7 @@ struct Criteria {
     std::optional<double> disulfide;
 };
 
+// Target-binding input, grid, reward, placement, and final-contact controls.
 struct TargetResidueSelector {
     std::string chain;
     int residue = 0;
@@ -111,6 +118,7 @@ struct TargetBindingConfig {
     bool placement_configured = false;
 };
 
+// Native perturbation controls and its optional RMSD restraint.
 struct RmsdConfig {
     double weight = 300.0;
     double maximum = 2.0;
@@ -122,6 +130,7 @@ struct PerturbationConfig {
     std::optional<RmsdConfig> rmsd;
 };
 
+// Fully parsed configuration before runtime tables are derived.
 struct Config {
     RunMode mode = RunMode::DeNovo;
     bool mode_explicit = false;
@@ -157,6 +166,7 @@ struct Config {
     std::string asset_dir = "assets/v1";
 };
 
+// Overrides and utility actions accepted by the command-line interface.
 struct CliOptions {
     std::string config_path;
     std::optional<std::string> outdir;

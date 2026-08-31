@@ -1,4 +1,5 @@
-// MPI executable entry point: resolve one workflow, distribute trajectories, and gather results.
+// Runs one resolved CyclicChamp workflow across MPI ranks and gathers its trajectory results. Rank zero owns
+// user-facing setup and output, while independent trajectories are distributed deterministically to workers.
 #include "cyclicchamp.hpp"
 #include "kernel_functions/proposal.hpp"
 #include "mpi_utils.hpp"
@@ -21,6 +22,7 @@
 namespace fs = std::filesystem;
 
 namespace {
+// Result-gathering helpers collect variable-length CSV rows from each rank, then restore trajectory order on rank 0.
 std::string gather_rows(const std::string& local_rows, int rank, int size)
 {
     const int local_length = static_cast<int>(local_rows.size());
@@ -112,6 +114,7 @@ int main(int argc, char** argv)
             return 0;
         }
 
+        // Every rank receives the same resolved configuration and seed before immutable model/runtime construction.
         cc::Config resolved = cc::load_resolved_config_mpi(cli.config_path, cli, rank);
         const std::uint64_t seed = cc::resolve_mpi_seed(resolved.seed, rank);
         resolved.seed = seed;
@@ -121,6 +124,7 @@ int main(int argc, char** argv)
         const cc::Model model = cc::build_model(config, asset_dir);
         const cc::Runtime core = cc::build_runtime(model, config, asset_dir);
 
+        // Perturbation setup extracts one native torsion state shared by all independently randomized trajectories.
         std::optional<cc::NativeReference> native_reference;
         std::optional<cc::State> native_state;
         if (spec.perturbation) {
@@ -146,6 +150,7 @@ int main(int argc, char** argv)
             return 0;
         }
 
+        // Rank zero loads or builds the target grid; node-shared MPI storage exposes it to all sampling ranks.
         std::optional<cc::TargetGridCacheResult> owned_target_grid;
         std::optional<cc::SharedTargetGrid> shared_target_grid;
         std::optional<cc::TargetSamplingContext> target_context;
@@ -165,6 +170,7 @@ int main(int argc, char** argv)
                 shared_target_grid->view(), config, model));
         }
 
+        // Target-bound perturbation recovers the source complex pose once and never invokes de novo placement.
         std::optional<cc::RigidPose> native_target_pose;
         if (spec.preserve_target_pose) {
             cc::require(target_context && native_state,
@@ -184,6 +190,7 @@ int main(int argc, char** argv)
         MPI_Barrier(MPI_COMM_WORLD);
         fs::create_directories(config.outdir);
 
+        // Static round-robin assignment makes trajectory IDs and seeds independent of MPI rank count.
         std::ostringstream local_rows;
         for (int trajectory_id = rank + 1;
              trajectory_id <= config.num_trajectories;
@@ -212,6 +219,7 @@ int main(int argc, char** argv)
             }
         }
 
+        // Rank zero writes one deterministic, trajectory-sorted results table after all workers finish.
         std::string gathered = gather_rows(local_rows.str(), rank, size);
         if (rank == 0) {
             std::vector<std::string> rows = split_lines(gathered);

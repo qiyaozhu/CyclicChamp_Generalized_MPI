@@ -1,4 +1,5 @@
-// Score aggregation across the individual raw energy kernels.
+// Evaluates and combines the active energy models for a fully built peptide candidate. Raw closure, steric,
+// hydrogen-bond, Rama, omega, linker, disulfide, target, and RMSD terms remain visible beside the weighted total.
 #include "scoring.hpp"
 
 #include "kernel_functions/disulfide.hpp"
@@ -17,6 +18,7 @@
 namespace cc {
 namespace {
 
+// Quaternion-form Kabsch alignment obtains RMSD without introducing a matrix-decomposition dependency.
 double largest_eigenvalue_4x4(std::array<std::array<double, 4>, 4> matrix)
 {
     std::array<double, 4> vector{1.0, 0.0, 0.0, 0.0};
@@ -76,6 +78,7 @@ double kabsch_rmsd(const std::vector<Vec3>& mobile, const std::vector<Vec3>& ref
 
 } // namespace
 
+// Gather the mode-specific backbone atom selection and align it to the stored native coordinates.
 double candidate_native_rmsd(const std::vector<Vec3>& coordinates,
                              const NativeReference& native_ref)
 {
@@ -88,6 +91,8 @@ double candidate_native_rmsd(const std::vector<Vec3>& coordinates,
     return kabsch_rmsd(mobile, native_ref.coordinates);
 }
 
+// Evaluate applicable backbone terms and form the weighted SA objective. Final criteria continue to use the raw
+// values retained in Scores rather than the weighted contributions.
 Scores score_backbone(const std::vector<Vec3>& coordinates, const State& state, const CoordinateGeometry& geom,
                       const Runtime& core, double ramp)
 {
@@ -117,6 +122,7 @@ Scores score_backbone(const std::vector<Vec3>& coordinates, const State& state, 
     return scores;
 }
 
+// Target and RMSD terms are optional objective extensions layered onto the same backbone score.
 Scores add_target_scores(Scores scores,
                          double target_rep,
                          double target_reward,
@@ -136,6 +142,8 @@ Scores add_rmsd_score(Scores scores, double rmsd, double rmsd_weight)
     return scores;
 }
 
+// Report all failed final checks in one pass so results.csv directly identifies what requires tuning. A value equal
+// to a maximum threshold passes; only strictly larger values fail.
 std::vector<std::string> failed_criteria(
     const Scores& scores,
     const Runtime& core,

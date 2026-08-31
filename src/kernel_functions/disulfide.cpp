@@ -1,4 +1,5 @@
-// Disulfide geometry score kernel.
+// Evaluates whether configured cysteine pairs have a backbone arrangement compatible with a disulfide. The
+// centroid energy combines a C-beta squared-distance mixture with CA-CB-CB angles and orientation spline potentials.
 #include "disulfide.hpp"
 
 #include "utility.hpp"
@@ -8,6 +9,7 @@
 
 namespace cc {
 
+// The exported empirical angle and dihedral tables are evaluated as piecewise cubic splines.
 double Spline::eval(double xq) const
 {
     if (breaks.empty() || coeff.empty()) return 0.0;
@@ -22,6 +24,8 @@ double Spline::eval(double xq) const
 }
 
 namespace {
+// The C-beta separation is represented as an attractive three-Gaussian mixture in squared-distance space.
+// Early annealing remaps broad separations into the fitted region, then returns to the original model at ramp zero.
 double cbcb_dist_score(double d, const DisulfidePacked& disulfide)
 {
     double score = 0.0;
@@ -50,6 +54,8 @@ double cbcb_dist_score_ramping(double d, double ramp, const DisulfidePacked& dis
 }
 } // namespace
 
+// Sum each configured pair's distance, two CA-CB-CB angles, CA-CB-CB-CA dihedral, and oriented backbone dihedral.
+// Both the ramped SA value and un-ramped final-criteria value are returned.
 std::array<double, 2> disulfide_score(const std::vector<Vec3>& coordinates, const Runtime& core, double ramp)
 {
     const DisulfidePacked& d = core.disulfide;

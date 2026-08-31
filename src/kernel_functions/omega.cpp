@@ -1,4 +1,5 @@
-// Omega torsion score kernel, including amide closing omega from coordinates.
+// Evaluates peptide-bond omega torsions against phi/psi-dependent statistical distributions. Ordinary state
+// omegas are scored directly, while the amide macrocycle's closing omega is measured from rebuilt coordinates.
 #include "omega.hpp"
 
 #include "coordinates.hpp"
@@ -9,6 +10,7 @@
 namespace cc {
 
 namespace {
+// Select the independent state omega except at an amide macrocycle seam, where closure determines the actual angle.
 double omega_for_scoring(const State& state, const Runtime& core, const std::vector<Vec3>& coordinates, int r)
 {
     if (!core.is_thioether && r == 0 && core.n_res > 1) {
@@ -18,6 +20,8 @@ double omega_for_scoring(const State& state, const Runtime& core, const std::vec
 }
 } // namespace
 
+// Cis bonds use a simple quadratic penalty around zero; trans bonds use the residue-class and phi/psi-dependent
+// mean and variance loaded into the runtime. D residues are evaluated through mirrored torsions.
 double omega_score_state(const State& state, const Runtime& core, const std::vector<Vec3>& coordinates)
 {
     double score = 0.0;

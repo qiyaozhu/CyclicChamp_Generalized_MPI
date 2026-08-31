@@ -1,4 +1,5 @@
-// Fundamental geometry types shared across configuration, model, and runtime data.
+// Defines the lightweight vector and matrix types shared by geometry, scoring, and configuration code.
+// Arithmetic-heavy operations live in utility.cpp so these data types remain simple value containers.
 #pragma once
 
 #include <array>

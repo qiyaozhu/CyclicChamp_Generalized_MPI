@@ -1,4 +1,5 @@
-// Sampling state, score, candidate, and trajectory result types.
+// Defines the mutable torsion state and the result records passed through sampling and output. Raw score
+// components remain separate from their weighted total so acceptance failures can be diagnosed directly.
 #pragma once
 
 #include "config_types.hpp"
@@ -10,6 +11,7 @@
 
 namespace cc {
 
+// Raw energy diagnostics plus the weighted objective used by Metropolis acceptance.
 struct Scores {
     double total = 0.0;
     double cyc = 0.0;
@@ -27,6 +29,7 @@ struct Scores {
     double rmsd = std::numeric_limits<double>::quiet_NaN();
 };
 
+// Complete torsion state consumed by the internal-coordinate builder.
 struct State {
     std::vector<double> phi;
     std::vector<double> psi;
@@ -36,6 +39,7 @@ struct State {
     std::vector<double> thioether_chi;
 };
 
+// Closure diagnostics and virtual atoms produced alongside Cartesian coordinates.
 struct CoordinateGeometry {
     double cyc = 0.0;
     Vec3 virtual_S;
@@ -45,6 +49,7 @@ struct CoordinateGeometry {
     Vec3 virtual_CO;
 };
 
+// One fully evaluated state and its Cartesian realization.
 struct Candidate {
     bool has_candidate = false;
     int step = 0;
@@ -52,6 +57,7 @@ struct Candidate {
     std::vector<Vec3> coordinates;
 };
 
+// Final outcome and diagnostics for one independent SA trajectory.
 struct TrajectoryResult {
     RunMode mode = RunMode::DeNovo;
     int trajectory_id = 0;

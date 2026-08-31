@@ -1,4 +1,5 @@
-// Internal model construction declarations.
+// Declares construction of the residue-level molecular model from a resolved configuration. The resulting
+// topology supplies atoms, connectivity, residue identities, and steric parameters to the runtime builder.
 #pragma once
 
 #include "types.hpp"

@@ -1,4 +1,5 @@
-// Cartesian source data used only to initialize and evaluate native perturbation.
+// Stores Cartesian source data used to initialize and evaluate native perturbation. The reference retains
+// builder-aligned coordinates, RMSD atom selection, and the transform needed to preserve a bound pose.
 #pragma once
 
 #include "math_types.hpp"

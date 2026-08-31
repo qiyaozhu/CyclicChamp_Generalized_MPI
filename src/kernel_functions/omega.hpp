@@ -1,4 +1,5 @@
-// Omega score kernel interface.
+// Declares the peptide-bond omega statistical energy. Each omega is evaluated against a residue- and
+// phi/psi-dependent distribution, including the coordinate-derived closing omega for amide macrocycles.
 #pragma once
 
 #include "types.hpp"

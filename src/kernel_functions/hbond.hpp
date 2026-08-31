@@ -1,4 +1,5 @@
-// Hydrogen-bond score kernel interface.
+// Declares the backbone hydrogen-bond energy and its structural diagnostics. The model evaluates smooth
+// distance and orientation terms, then reports favorable bond count and acceptor oversaturation with the energy.
 #pragma once
 
 #include "types.hpp"

@@ -1,4 +1,5 @@
-// Shared MPI startup, configuration distribution, and seed resolution.
+// Implements MPI startup, synchronized configuration loading, and reproducible seed selection. Both executables
+// use these helpers so failures, broadcasts, and rank-zero responsibilities follow the same conventions.
 #include "mpi_utils.hpp"
 
 #include "config.hpp"
@@ -13,6 +14,7 @@
 
 namespace cc {
 
+// MPI lifecycle wrappers provide one initialization level and one error path for both executables.
 MpiWorld initialize_mpi(int& argc, char**& argv)
 {
     MPI_Init(&argc, &argv);
@@ -32,6 +34,7 @@ void abort_mpi(int error_code)
     MPI_Abort(MPI_COMM_WORLD, error_code);
 }
 
+// Strings are length-prefixed and broadcast in chunks so configuration text is not limited by MPI's int count.
 void broadcast_string(std::string& text, int root, MPI_Comm communicator)
 {
     std::uint64_t size = text.size();
@@ -46,6 +49,7 @@ void broadcast_string(std::string& text, int root, MPI_Comm communicator)
     }
 }
 
+// Rank zero reads bytes from disk; every rank then performs the same parse, override, path resolution, and validation.
 Config load_resolved_config_mpi(const std::string& config_path,
                                 const CliOptions& options,
                                 int rank,
@@ -69,6 +73,7 @@ Config load_resolved_config_mpi(const std::string& config_path,
     return config;
 }
 
+// Generate an unspecified seed once on rank zero and broadcast it so derived trajectory streams are reproducible.
 std::uint64_t resolve_mpi_seed(std::optional<std::uint64_t> configured_seed,
                                int rank,
                                MPI_Comm communicator)

@@ -1,4 +1,5 @@
-// Disulfide score kernel interface.
+// Declares the centroid disulfide geometry score. The model rewards compatible C-beta separation, local
+// C-alpha/C-beta angles, and two orientational dihedrals without explicitly constructing sulfur atoms.
 #pragma once
 
 #include "types.hpp"

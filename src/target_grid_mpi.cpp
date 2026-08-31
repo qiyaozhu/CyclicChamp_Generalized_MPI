@@ -1,4 +1,5 @@
-// MPI node-leader distribution and shared-memory window allocation.
+// Distributes immutable target grids efficiently across MPI ranks and nodes. Metadata uses one portable codec,
+// while large voxel arrays are broadcast once per node and exposed to local ranks through shared memory.
 #include "target_grid_mpi.hpp"
 
 #include "target_grid_codec.hpp"
@@ -15,6 +16,8 @@
 namespace cc {
 namespace {
 
+// The little-endian metadata codec contains all non-voxel grid state and is shared with disk caches. Explicit
+// bounds checks make corrupted or version-mismatched messages fail before shared memory is allocated.
 class ByteWriter {
 public:
     void u32(std::uint32_t value)
@@ -195,6 +198,7 @@ TargetGridData decode_metadata_impl(std::span<const char> bytes)
     return grid;
 }
 
+// Chunked broadcast helpers handle payloads larger than MPI's signed-int count limit.
 void broadcast_bytes(std::vector<char>& bytes, int root, MPI_Comm communicator)
 {
     std::uint64_t size = bytes.size();
@@ -221,6 +225,7 @@ void broadcast_floats(float* values, std::size_t count, int root, MPI_Comm commu
 
 } // namespace
 
+// Public codec wrappers are used identically by cache serialization and MPI transport.
 std::vector<char> encode_target_grid_metadata(const TargetGridData& grid)
 {
     return encode_metadata_impl(grid);
@@ -231,6 +236,7 @@ TargetGridData decode_target_grid_metadata(std::span<const char> bytes)
     return decode_metadata_impl(bytes);
 }
 
+// SharedTargetGrid owns MPI communicators and the shared window, so move operations transfer those resources safely.
 SharedTargetGrid::SharedTargetGrid(SharedTargetGrid&& other) noexcept
 {
     *this = std::move(other);
@@ -266,6 +272,8 @@ TargetGridView SharedTargetGrid::view() const
     return {&metadata_, std::span<const float>(shared_values_, metadata_.value_count())};
 }
 
+// Broadcast compact metadata globally, allocate one voxel array per shared-memory node, and broadcast the large
+// payload only among node leaders. Local ranks then read the same immutable window.
 SharedTargetGrid share_target_grid(TargetGridData* owned_grid, MPI_Comm world)
 {
     int world_rank = 0;

@@ -1,4 +1,5 @@
-// Build flat scoring and proposal data used by trajectory kernels.
+// Declares construction of the immutable, flattened runtime consumed by trajectory kernels. Runtime packing
+// converts descriptive model data and assets into arrays that are inexpensive to access inside SA loops.
 #pragma once
 
 #include "types.hpp"

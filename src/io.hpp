@@ -1,4 +1,5 @@
-// Internal I/O helpers shared by the sampler and public facade.
+// Declares structure readers and result writers shared by the sampler and public facade. The interfaces
+// keep native-reference loading, PDB output, trajectory traces, CSV rows, and manifests consistent.
 #pragma once
 
 #include "target_grid.hpp"
@@ -10,6 +11,7 @@
 
 namespace cc {
 
+// Native input and final run-level outputs.
 NativeReference build_native_reference(const Config& config, const Model& model, const Runtime& core);
 std::string result_csv_header();
 std::string result_to_csv_row(const TrajectoryResult& result);
@@ -27,6 +29,7 @@ void write_manifest(const Config& config,
                     std::uint64_t global_seed,
                     const std::filesystem::path& filename);
 
+// Optional multi-model trace of initialized and accepted sampling states.
 class AcceptedTrajectoryWriter {
 public:
     AcceptedTrajectoryWriter(const std::filesystem::path& filename,

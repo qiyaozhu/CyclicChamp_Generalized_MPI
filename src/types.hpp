@@ -1,4 +1,5 @@
-// Aggregate internal data types. Prefer the focused headers in new code.
+// Aggregates the internal data-type headers for implementation files that need the full model. New public
+// interfaces should prefer focused headers so dependencies and ownership remain easy to understand.
 #pragma once
 
 #include "config_types.hpp"

@@ -1,4 +1,5 @@
-// Runtime packing: flatten model topology and asset tables for fast sampling.
+// Converts a descriptive molecular model into immutable arrays optimized for repeated coordinate and score calls.
+// It loads every statistical energy table, selects active objectives and criteria, and precomputes the SA schedule.
 #include "runtime.hpp"
 
 #include "utility.hpp"
@@ -16,6 +17,8 @@ namespace cc {
 namespace fs = std::filesystem;
 
 namespace {
+// Ideal local geometry is selected by the internal residue family. These values define every Cartesian build,
+// keeping bond lengths and angles fixed while phi, psi, omega, and linker torsions remain the sampled variables.
 struct ResidueGeometry {
     std::map<std::string, double> v;
 };
@@ -78,6 +81,7 @@ ResidueGeometry geometry_for_residue(const Residue& res)
     return g;
 }
 
+// Enumerate backbone hydrogen-bond donors and acceptors once, including the extra thioether carbonyl and terminus.
 struct HbondModelIndices {
     std::vector<int> acceptorO, acceptorC, acceptorCA, acceptorRes;
     std::vector<int> donorH, donorN, donorCA, donorRes;
@@ -125,6 +129,7 @@ HbondModelIndices build_hbond_indices(const Model& model)
     return hb;
 }
 
+// Rama assets contain both a discrete allowed map and bicubic coefficients for continuous scoring.
 struct RamaEntry {
     std::string template_name;
     std::string situation;
@@ -260,6 +265,8 @@ double active_rama_allowed_energy_cutoff(const std::string& template_name, const
     return (t == "NALA" || t == "DNALA") ? config.rama_cutoff_methyl : config.rama_cutoff;
 }
 
+// Rebuild the active allowed map from the user cutoff, removing tiny disconnected islands that would produce
+// isolated and difficult-to-sample de novo states.
 std::vector<unsigned char> allowed_map_from_raw_score(const std::vector<double>& raw_score,
                                                       double allowed_energy_cutoff,
                                                       int n_bins)
@@ -346,6 +353,7 @@ void validate_rama_entry_for_residue(const RamaEntry& e,
                 expected_rama_resname(expected_template) + ", got " + e.resname);
 }
 
+// Statistical-potential loaders validate versioned assets before their coefficients enter the immutable runtime.
 std::vector<double> read_numeric_payload(const fs::path& path, const std::string& expected_header,
                                          std::map<std::string, double>& scalars)
 {
@@ -455,12 +463,14 @@ std::map<std::string, Spline> load_disulfide_splines(const fs::path& path)
 }
 } // namespace
 
+// Copy one named ideal-geometry value from temporary residue records into a compact residue-indexed array.
 static void push_geom_field(std::vector<double>& values, const std::vector<ResidueGeometry>& geoms, const std::string& name)
 {
     values.resize(geoms.size());
     for (std::size_t i = 0; i < geoms.size(); ++i) values[i] = geom_value(geoms[i], name);
 }
 
+// Runtime construction proceeds once per invocation; trajectories then share the same read-only packed model.
 Runtime build_runtime(const Model& model, const Config& config, const fs::path& asset_dir)
 {
     Runtime core;
@@ -481,6 +491,7 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
     core.O = pack_idx(&Idx::O); core.OXT = pack_idx(&Idx::OXT); core.CB = pack_idx(&Idx::CB); core.CN = pack_idx(&Idx::CN);
     core.SG = pack_idx(&Idx::SG); core.CG = pack_idx(&Idx::CG); core.CD = pack_idx(&Idx::CD);
     core.linker_CP2 = model.linker_cp2; core.linker_CO = model.linker_co; core.linker_OP1 = model.linker_op1;
+    // Pack atom indices, ideal local geometry, chirality, and fixed bond-angle transforms for coordinate building.
     if (model.is_thioether) {
         core.linker_SCp = 1.817; core.linker_CpCo = 1.512; core.linker_CoN = 1.361; core.linker_CoO = 1.201;
         core.linker_SCpCo = deg2rad(116.5); core.linker_CpCoN = deg2rad(115.2);
@@ -575,6 +586,7 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
         }
     }
 
+    // Omega tables provide trans means and widths conditioned on residue class and the 36x36 phi/psi grid.
     core.omega.normalization = std::log(1.0 / (6.0 * std::sqrt(2.0 * kPi)));
     core.omega.mu.assign(4U * 36U * 36U, 0.0);
     core.omega.sigma.assign(4U * 36U * 36U, 0.0);
@@ -602,6 +614,8 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
         core.omega.mirror[r] = static_cast<unsigned char>(model.residues[static_cast<std::size_t>(r)].omega_mirror);
     }
 
+    // Nonbonded pairs exclude atoms separated by fewer than four covalent bonds and soften exactly four-bond pairs.
+    // Residue-pair grouping enables inexpensive CA-distance pruning in the repulsion kernel.
     core.rep.threshold = 5.0 * 2.0 * std::sqrt(3.0);
     std::vector<std::array<int, 2>> group_keys;
     std::vector<std::vector<std::array<double, 7>>> group_pairs;
@@ -649,6 +663,7 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
     core.rep.n_pairs = static_cast<int>(core.rep.a1.size());
     core.rep.n_groups = static_cast<int>(core.rep.group_ca1.size());
 
+    // Expand every compatible donor/acceptor combination and attach the smooth hydrogen-bond model constants.
     HbondModelIndices hbidx = build_hbond_indices(model);
     core.hbond.ring_size = hbidx.ring_size;
     core.hbond.cyclic = hbidx.cyclic;
@@ -674,6 +689,7 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
     }
     core.hbond.n_pairs = static_cast<int>(core.hbond.acceptorO.size());
 
+    // Centroid disulfides use a C-beta squared-distance mixture plus empirical angle and orientation splines.
     core.disulfide.n_pairs = static_cast<int>(model.disulfides_1based.size());
     core.disulfide.cbcb_means = {12.445, 15.327, 14.0};
     const std::array<double, 3> sds{1.1737973, 2.1955666, 0.3535534};
@@ -698,10 +714,12 @@ Runtime build_runtime(const Model& model, const Config& config, const fs::path& 
         core.disulfide.BB2.push_back(model.residues[r2].is_d ? model.idx[r2].N : model.idx[r2].C);
     }
 
+    // The thioether term is a coupled periodic potential; closure itself is evaluated by virtual-atom mismatch.
     core.thioether_potential = load_thioether_potential(asset_dir);
     if (model.is_thioether) require(core.thioether_potential.enabled, "Thioether potential asset is required for thioether cyclization");
     core.thioether_closure = {config.thioether_closure_w_s, config.thioether_closure_w_cp2, config.thioether_closure_w_co};
 
+    // Resolve automatic weights and criteria once. A zero weight disables both calculation and its final criterion.
     double hbond_weight = 10.0;
     if (config.weights.hbond) hbond_weight = *config.weights.hbond;
     else if (!model.disulfides_1based.empty()) hbond_weight = 5.0;

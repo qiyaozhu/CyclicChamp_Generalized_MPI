@@ -1,4 +1,5 @@
-// Simulated annealing trajectory orchestration.
+// Declares the single-trajectory simulated-annealing engine shared by all workflow modes. Mode-specific
+// initialization and optional target/RMSD evaluators feed the same full-chain Metropolis search.
 #pragma once
 
 #include "types.hpp"

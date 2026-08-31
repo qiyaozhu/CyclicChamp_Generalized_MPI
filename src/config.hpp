@@ -1,4 +1,5 @@
-// JSON and command-line configuration parsing and validation.
+// Defines the configuration entry points used by both executables. These functions parse user input,
+// resolve overrides and paths, validate one coherent workflow, and render the effective configuration.
 #pragma once
 
 #include "types.hpp"

@@ -1,4 +1,5 @@
-// Lennard-Jones-style repulsive energy kernel.
+// Evaluates internal peptide steric clashes using a repulsive Lennard-Jones-style model. Bonded-neighbor exclusions,
+// softened four-bond interactions, and a linear short-range continuation keep the score stable during rough SA moves.
 #include "repulsion.hpp"
 
 #include "utility.hpp"
@@ -8,6 +9,8 @@
 namespace cc {
 
 namespace {
+// Residue-pair CA distances provide a cheap broad-phase filter before individual nonbonded atom pairs are scored.
+// The optional atom mask uses the identical kernel for placement fragments without maintaining a second model.
 double fa_rep_impl(const std::vector<Vec3>& coordinates,
                    const Runtime& core,
                    std::span<const unsigned char> atom_mask)
@@ -46,6 +49,7 @@ double fa_rep_impl(const std::vector<Vec3>& coordinates,
 }
 } // namespace
 
+// Public entry points differ only in whether all modeled atoms or a selected fragment participate.
 double fa_rep(const std::vector<Vec3>& coordinates, const Runtime& core)
 {
     return fa_rep_impl(coordinates, core, {});

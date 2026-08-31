@@ -1,4 +1,5 @@
-// Shared MPI startup, configuration distribution, and seed resolution.
+// Declares the common MPI lifecycle and broadcast helpers used by both executables. Centralizing this setup
+// gives every rank the same configuration text, path context, and reproducible global seed.
 #pragma once
 
 #include "config_types.hpp"

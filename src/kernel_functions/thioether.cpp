@@ -1,4 +1,5 @@
-// Thioether dihedral potential kernel.
+// Evaluates three coupled dihedrals spanning the C-terminal cysteine and thioether linker. A fitted periodic
+// basis returns lower energy for combinations represented in the reference thioether geometry distribution.
 #include "thioether.hpp"
 
 #include "utility.hpp"
@@ -7,6 +8,8 @@
 
 namespace cc {
 
+// The fitted Fourier expansion is split into neighboring torsion pairs (X1, X2) and (X2, X3), allowing the
+// central linker torsion to couple the two sides without a prohibitively large four-dimensional table.
 double thioether_dihedral_score(const std::vector<Vec3>& coordinates, const Runtime& core)
 {
     const int r = core.thioether_res;

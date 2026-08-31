@@ -1,4 +1,5 @@
-// Immutable precomputed runtime data used by coordinate and scoring kernels.
+// Defines immutable, precomputed data used by coordinate, proposal, and scoring kernels. The packed arrays
+// trade descriptive structure for predictable access in the inner simulated-annealing loop.
 #pragma once
 
 #include "math_types.hpp"
@@ -8,6 +9,7 @@
 
 namespace cc {
 
+// Ideal bond lengths, bond angles, and fixed local transforms by residue.
 struct GeometryArrays {
     std::vector<double> CN, NCa, CaC, CO, NH, CaCb, CbS, CbCg, CgCd, NCm;
     std::vector<double> CNCa, NCaC, CaCN, CaCO, OCaCOXT, CaNH, NCaCO, CCaNH;
@@ -16,6 +18,7 @@ struct GeometryArrays {
     std::vector<double> CaHa, NCaHa, CbNCaHa, CaHa1, NCaHa1, CNCaHa1, CaHa2, NCaHa2, H1NCaHa2;
 };
 
+// Statistical energy tables and allowed regions for backbone phi/psi torsions.
 struct RamaPacked {
     int n_bins = 36;
     double inv_step_deg = 0.1;
@@ -29,6 +32,7 @@ struct RamaPacked {
     std::vector<std::vector<int>> allowed_j;
 };
 
+// Phi/psi-dependent peptide-bond omega distributions.
 struct OmegaPacked {
     std::vector<double> mu;
     std::vector<double> sigma;
@@ -39,6 +43,7 @@ struct OmegaPacked {
     std::vector<unsigned char> mirror;
 };
 
+// Nonbonded atom pairs grouped for efficient Lennard-Jones-style repulsion.
 struct RepulsionPacked {
     double threshold = 0.0;
     std::vector<int> a1, a2, group_id, group_ca1, group_ca2;
@@ -47,6 +52,7 @@ struct RepulsionPacked {
     int n_groups = 0;
 };
 
+// Backbone donor/acceptor combinations and hydrogen-bond polynomial parameters.
 struct HbondPacked {
     int ring_size = 0;
     bool cyclic = true;
@@ -67,12 +73,14 @@ struct HbondPacked {
     int n_pairs = 0;
 };
 
+// Piecewise cubic representation used by empirical disulfide geometry tables.
 struct Spline {
     std::vector<double> breaks;
     std::vector<std::array<double, 4>> coeff;
     double eval(double xq) const;
 };
 
+// Centroid disulfide distance, angle, and dihedral potentials for configured CYS pairs.
 struct DisulfidePacked {
     int n_pairs = 0;
     std::vector<int> N1, CA1, C1, CB1, N2, CA2, C2, CB2, BB1, BB2;
@@ -91,6 +99,7 @@ struct DisulfidePacked {
     Spline NCaCaC;
 };
 
+// Learned thioether dihedral model and topology-specific closure parameters.
 struct ThioetherPotential {
     bool enabled = false;
     std::vector<double> beta;
@@ -99,6 +108,7 @@ struct ThioetherPotential {
     int K23 = 0;
 };
 
+// Per-step move radii, softening ramp, and temperature.
 struct RuntimeSchedule {
     std::vector<double> phi_psi_radius;
     std::vector<double> omega_threshold;
@@ -109,6 +119,7 @@ struct RuntimeSchedule {
     std::vector<double> temp;
 };
 
+// Effective final thresholds after inactive criteria have been disabled.
 struct RuntimeCriteria {
     double cyc = 0.0;
     double rep = 0.0;
@@ -118,6 +129,7 @@ struct RuntimeCriteria {
     double disulfide = 0.0;
 };
 
+// Named weights for the active energy components.
 struct RuntimeWeights {
     double cyc = 0.0;
     double rep = 0.0;
@@ -128,6 +140,7 @@ struct RuntimeWeights {
     double disulfide = 0.0;
 };
 
+// Complete read-only model used to construct, score, and propose peptide states.
 struct Runtime {
     int n_res = 0;
     int n_atoms = 0;

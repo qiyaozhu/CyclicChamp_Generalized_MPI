@@ -1,4 +1,5 @@
-// JSON/CLI configuration parsing, defaults, and validation.
+// Converts JSON and command-line input into one canonical, validated workflow configuration. It also resolves
+// mode-specific defaults and paths so downstream code never has to interpret competing configuration forms.
 #include "config.hpp"
 
 #include "json.hpp"
@@ -17,6 +18,8 @@ namespace cc {
 namespace fs = std::filesystem;
 
 namespace {
+// Strict JSON helpers convert individual schema sections and reject misspelled or obsolete keys immediately.
+// Angles are converted to radians here so every downstream component uses one internal unit convention.
 RunMode parse_run_mode(const json::Value& value)
 {
     const std::string mode = upper(trim(json::as_string(value, "mode")));
@@ -172,6 +175,8 @@ Vec3 parse_vec3(const json::Value& value, const std::string& label)
             json::as_number(value.array[2], label + "[2]")};
 }
 
+// Target binding is nested because its grid, reward, final criteria, and de novo-only placement controls form one
+// optional capability. Perturbation parsing is kept separate so irrelevant settings remain invalid by construction.
 void parse_target_binding(const json::Value& object, Config& config)
 {
     if (!object.is_object()) throw json::Error("target_binding must be an object");
@@ -366,6 +371,7 @@ void fill_default_criteria(Config& config)
 }
 } // namespace
 
+// Public mode helpers translate the selected workflow into the capabilities used by setup and sampling.
 std::string run_mode_name(RunMode mode)
 {
     switch (mode) {
@@ -413,6 +419,8 @@ std::string_view target_structure_chain(const Config& config)
     return is_perturbation_mode(config.mode) ? std::string_view{"A"} : std::string_view{};
 }
 
+// Command-line parsing is deliberately limited to run controls and validation utilities; scientific settings live
+// in JSON so a printed resolved configuration fully describes the calculation.
 std::string usage()
 {
     return "Usage: cyclicchamp_sampler --config config.json [--outdir dir] [--seed n] "
@@ -443,6 +451,7 @@ CliOptions parse_cli(int argc, char** argv)
     return options;
 }
 
+// Parse the canonical JSON schema into typed values, applying only context-independent defaults at this stage.
 Config parse_config_json(const std::string& text)
 {
     Config config;
@@ -514,6 +523,7 @@ Config parse_config_json(const std::string& text)
     return config;
 }
 
+// CLI overrides are applied before path resolution and validation, giving them identical behavior in every mode.
 void apply_cli_overrides(Config& config, const CliOptions& options)
 {
     if (options.outdir) config.outdir = *options.outdir;
@@ -523,6 +533,8 @@ void apply_cli_overrides(Config& config, const CliOptions& options)
     if (options.asset_dir) config.asset_dir = *options.asset_dir;
 }
 
+// Validation enforces both numerical ranges and mode relevance. Rejecting mixed workflows here lets later code
+// operate on a single unambiguous run specification instead of repeatedly checking legacy combinations.
 void validate_config(const Config& config)
 {
     require(config.mode_explicit, "config.mode is required");
@@ -632,6 +644,8 @@ void validate_config(const Config& config)
             "target_binding.placement.move_probabilities must sum to 1");
 }
 
+// JSON paths are relative to the configuration file, while explicitly overridden CLI paths are relative to the
+// invoking directory. Converting both to normalized absolute paths removes rank-dependent working-directory issues.
 void resolve_config_paths(Config& config,
                           const fs::path& config_path,
                           const CliOptions& options)
@@ -657,6 +671,7 @@ void resolve_config_paths(Config& config,
     }
 }
 
+// Serialize all effective settings after defaults, overrides, and path resolution for inspection and manifests.
 std::string resolved_config_json(const Config& config)
 {
     std::ostringstream out;
@@ -817,6 +832,7 @@ std::string resolved_config_json(const Config& config)
     return out.str();
 }
 
+// Locate a complete versioned asset tree when the executable is launched from either the repository or build tree.
 fs::path resolve_asset_dir(const std::string& requested)
 {
     std::vector<fs::path> candidates{requested, fs::path("..") / requested};

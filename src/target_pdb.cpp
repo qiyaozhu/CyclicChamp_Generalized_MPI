@@ -1,4 +1,5 @@
-// First-model PDB reader and target atom classification.
+// Reads the first PDB model of a target complex and classifies atoms for grid construction. It preserves original
+// records for output while selecting supported protein atoms, binding-site residues, and centered coordinates.
 #include "target_grid.hpp"
 
 #include "model.hpp"
@@ -17,6 +18,8 @@
 namespace cc {
 namespace {
 
+// Fixed-column parsing, atom classification, and warning aggregation are isolated here so the public reader can
+// focus on first-model selection, alternate conformers, target-site validation, and centering.
 struct RawAtom {
     TargetAtom atom;
     char altloc = ' ';
@@ -143,6 +146,8 @@ void append_aggregated_warning(std::vector<std::string>& warnings,
 
 } // namespace
 
+// Read the selected target chain from the first model, choose one alternate conformation per residue, and retain
+// supported protein, ligand, ion, and solvent atoms with explicit warnings rather than silently dropping context.
 TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
                               const TargetBindingConfig& config,
                               const std::filesystem::path& asset_dir,
@@ -222,6 +227,7 @@ TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
                 : "Perturbation input contains no target atoms in chain " +
                       std::string(source_chain));
 
+    // Choose the alternate location with highest summed occupancy, preferring A on an exact tie.
     std::map<std::pair<ResidueKey, char>, double> alt_occupancy;
     for (const RawAtom& atom : raw) {
         if (atom.altloc == ' ' || atom.altloc == '\0') continue;
@@ -251,6 +257,7 @@ TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
         }
     }
 
+    // Assign target Lennard-Jones types and scale backbone versus side-chain-like atoms for grid construction.
     TargetPdbData result;
     const std::string source_identity =
         contents + "\nCYCLICCHAMP_TARGET_CHAIN=" + std::string(source_chain);
@@ -291,6 +298,7 @@ TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
         result.atoms.push_back(atom);
     }
 
+    // Validate each selected binding-site CA and center all retained coordinates on their centroid.
     Vec3 ca_sum;
     for (const TargetResidueSelector& selector : config.target_residues) {
         const TargetAtom* found = nullptr;
@@ -316,6 +324,7 @@ TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
     for (TargetAtom& atom : result.atoms) atom.coordinate = atom.coordinate - result.center_translation;
     for (Vec3& ca : result.target_ca) ca = ca - result.center_translation;
 
+    // Aggregate retained-but-unusual PDB content into readable setup warnings.
     if (model_count > 1) {
         result.warnings.push_back("additional PDB models ignored (models=" + std::to_string(model_count) + ")");
     }

@@ -1,4 +1,5 @@
-// Standalone MPI target-grid cache builder and shared-memory verifier.
+// Provides the standalone MPI utility for building and validating a reusable target-grid cache. It exercises
+// the same cache, broadcast, and node-shared-memory paths used by the sampler before reporting grid metadata.
 #include "cyclicchamp.hpp"
 #include "mpi_utils.hpp"
 #include "target_grid.hpp"
@@ -16,6 +17,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// This utility has a deliberately small CLI layered on the sampler's canonical configuration and path handling.
 struct Options {
     std::string config;
     std::optional<std::string> assets;
@@ -82,6 +84,7 @@ int main(int argc, char** argv)
         cc::broadcast_string(pdb_path_text, 0);
         pdb_path = pdb_path_text;
 
+        // Rank zero owns cache lifecycle; all ranks participate in the same shared-memory distribution used in runs.
         std::optional<cc::TargetGridCacheResult> owned;
         if (rank == 0) {
             const fs::path* cache_pointer = options.cache ? &*options.cache : nullptr;

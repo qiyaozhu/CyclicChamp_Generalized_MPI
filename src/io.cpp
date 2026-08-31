@@ -1,4 +1,5 @@
-// PDB, CSV, manifest, and optional native-reference I/O helpers.
+// Reads native peptide references and writes the structures and diagnostics produced by sampling. Centralizing
+// PDB, trajectory, CSV, and manifest formatting keeps all workflow modes consistent and reproducible.
 #include "io.hpp"
 
 #include "config.hpp"
@@ -17,6 +18,8 @@ namespace cc {
 namespace fs = std::filesystem;
 
 namespace {
+// Small PDB helpers normalize source atom and residue identities and choose collision-free peptide numbering when a
+// target is written ahead of chain B.
 std::string strip_pdb_atom_name(const std::string& raw)
 {
     return trim(raw);
@@ -52,6 +55,8 @@ int peptide_residue_offset(const TargetGridData* target)
 
 } // namespace
 
+// Read peptide chain B from the single perturbation complex. Direct-native mode copies matching atoms for torsion
+// extraction; amide-to-thioether mode constructs only the temporary mapped trace required to extract builder state.
 NativeReference build_native_reference(const Config& config, const Model& model, const Runtime& core)
 {
     NativeReference native;
@@ -202,6 +207,8 @@ NativeReference build_native_reference(const Config& config, const Model& model,
     return native;
 }
 
+// Final structure writers emit either an isolated peptide or the preserved target plus chain-B peptide. Peptide
+// coordinates are transformed back from the centered target-grid frame before complex output.
 void write_pdb(const std::vector<Vec3>& coordinates, const Model& model, const fs::path& filename)
 {
     require(static_cast<int>(coordinates.size()) == model.n_atoms, "coordinate count does not match model");
@@ -280,6 +287,8 @@ void write_complex_pdb(const std::vector<Vec3>& peptide_coordinates,
     out << "END\n";
 }
 
+// Accepted-trajectory output records stage and raw scores in PDB remarks, then writes either the placement fragment
+// or full peptide for each accepted state.
 AcceptedTrajectoryWriter::AcceptedTrajectoryWriter(const fs::path& filename,
                                                    const Model& model,
                                                    const TargetGridData* target)
@@ -401,6 +410,8 @@ void AcceptedTrajectoryWriter::finish()
     finished_ = true;
 }
 
+// CSV fields are canonical across modes; unavailable floating-point diagnostics remain nan and inapplicable integer
+// stage fields remain empty.
 std::string result_csv_header()
 {
     return "trajectory_id,best_stage,initialization_accepted_steps,initialization_best_step,"
@@ -427,6 +438,8 @@ std::string result_to_csv_row(const TrajectoryResult& r)
     return out.str();
 }
 
+// The manifest combines user-resolved settings with effective runtime weights and criteria so automatic choices are
+// visible alongside the exact sequence and reproducibility seed.
 void write_manifest(const Config& config,
                     const Model& model,
                     const Runtime& runtime,

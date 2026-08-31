@@ -1,4 +1,5 @@
-// Portable metadata codec shared by target-grid cache and MPI transport.
+// Declares the portable metadata codec shared by target-grid caches and MPI transport. Keeping one codec
+// ensures disk-loaded and rank-broadcast grids reconstruct identical non-voxel metadata.
 #pragma once
 
 #include "target_grid.hpp"

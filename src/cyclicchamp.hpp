@@ -1,4 +1,5 @@
-// Public facade for the CyclicChamp sampler library.
+// Provides the public facade for embedding the CyclicChamp sampler. Including this header exposes the
+// stable configuration, model, runtime, sampling, I/O, and target-grid interfaces in one place.
 #pragma once
 
 #include "config.hpp"

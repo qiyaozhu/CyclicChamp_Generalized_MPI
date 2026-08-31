@@ -1,4 +1,5 @@
-// Sequence-specific target repulsion grids, interpolation, and CA rewards.
+// Builds and evaluates sequence-specific target grids used during docking and full-chain sampling. Grid channels
+// approximate peptide-target steric repulsion, while smooth selected-residue CA contacts provide favorable reward.
 #include "target_grid.hpp"
 
 #include "utility.hpp"
@@ -14,6 +15,8 @@
 namespace cc {
 namespace {
 
+// Cache hashing includes every target, probe, and grid choice that changes voxel meaning. Spatial-bin and
+// interpolation helpers support efficient grid construction and smooth evaluation near cell boundaries.
 struct HashBuilder {
     std::uint64_t value = 1469598103934665603ULL;
 
@@ -115,6 +118,7 @@ AxisInterpolation interpolation_axis(double coordinate, double first_center, dou
 
 } // namespace
 
+// Grid dimensions and probe channels are checked with overflow-safe size calculations before allocation.
 std::size_t TargetGridData::cell_count() const
 {
     const std::size_t xy = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
@@ -132,6 +136,7 @@ std::size_t TargetGridData::value_count() const
     return cells * probes.size();
 }
 
+// Collapse the peptide's atom types into unique Lennard-Jones probe channels and retain a channel lookup per atom.
 std::vector<TargetProbe> peptide_target_probes(const Model& model)
 {
     require(model.lj_radius.size() == model.lj_well.size(), "Model LJ arrays have inconsistent sizes");
@@ -168,6 +173,8 @@ std::vector<std::size_t> peptide_probe_channels(const Model& model, std::span<co
     return channels;
 }
 
+// Covalent-linkage residues are omitted from CA contact reward because their geometry is already constrained by the
+// thioether or disulfide model and should not independently drive target placement.
 std::vector<int> reward_eligible_ca_atoms(const Model& model)
 {
     std::vector<unsigned char> excluded(static_cast<std::size_t>(model.n_res), 0);
@@ -186,6 +193,8 @@ std::vector<int> reward_eligible_ca_atoms(const Model& model)
     return eligible;
 }
 
+// The cache key and filename make a grid specific to the source structure, selected site, grid settings, and peptide
+// atom-type palette, while remaining deterministic across runs.
 std::uint64_t target_grid_cache_key(const TargetPdbData& target,
                                     const TargetBindingConfig& config,
                                     std::span<const TargetProbe> probes)
@@ -238,6 +247,8 @@ std::filesystem::path default_target_grid_cache_path(const std::filesystem::path
     return std::filesystem::path(pdb_path.string() + "." + hex + ".ccgrid");
 }
 
+// Construct one steric field per peptide probe type. Target atoms are spatially binned so each voxel visits only
+// atoms within the finite repulsive cutoff rather than rescanning the complete protein.
 TargetGridData build_target_grid(const TargetPdbData& target,
                                  const TargetBindingConfig& config,
                                  std::span<const TargetProbe> probes,
@@ -353,6 +364,7 @@ TargetGridData build_target_grid(const TargetPdbData& target,
     return grid;
 }
 
+// Sampling uses trilinear interpolation inside the grid plus a smooth boundary wall outside the useful domain.
 TargetGridView view_target_grid(const TargetGridData& grid)
 {
     return {&grid, std::span<const float>(grid.values)};
@@ -398,6 +410,8 @@ double sample_target_repulsion(const TargetGridView& view,
     return interpolated + target_boundary_wall(grid, coordinate);
 }
 
+// Target scoring sums probe-specific steric repulsion over represented atoms. For each selected target CA, a smooth
+// saturating contact reward accumulates contributions from eligible peptide CAs and is gated by local clashes.
 TargetScoreResult score_target_binding_subset(const TargetGridView& grid,
                                               const TargetBindingConfig& config,
                                               std::span<const Vec3> peptide_coordinates,
@@ -463,6 +477,8 @@ TargetScoreResult score_target_binding(const TargetGridView& grid,
     return score_target_binding_subset(grid, config, peptide_coordinates, channels, atoms, eligible, true);
 }
 
+// Coordinate transforms keep target computations centered for numerical stability while restoring the original PDB
+// frame for output and native-pose preservation.
 Vec3 target_to_original_frame(const TargetGridData& grid, const Vec3& centered)
 {
     return centered + grid.center_translation;

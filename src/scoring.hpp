@@ -1,4 +1,5 @@
-// Internal score aggregation declarations.
+// Declares score aggregation, native RMSD evaluation, and final criteria checks. Individual kernels return
+// raw diagnostics; this layer combines active terms into the objective used for Metropolis acceptance.
 #pragma once
 
 #include "types.hpp"

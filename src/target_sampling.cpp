@@ -1,4 +1,5 @@
-// Grid-guided middle-fragment placement before full-chain torsion sampling.
+// Places a de novo peptide near a target before full-chain simulated annealing. A middle-chain fragment explores
+// torsion and rigid-body moves under steric-grid and contact-reward terms, then anchors the complete-chain build.
 #include "target_sampling.hpp"
 
 #include "config.hpp"
@@ -17,6 +18,7 @@ namespace {
 
 constexpr std::size_t kMaximumInitialSites = 8192;
 
+// Placement records and quaternion helpers represent rigid peptide motion without altering locally built geometry.
 struct RankedSite {
     double score = 0.0;
     Vec3 coordinate;
@@ -103,6 +105,7 @@ std::array<double, 4> quaternion_from_rotation(const Mat3& rotation)
     return normalize_quaternion(q);
 }
 
+// Random rigid-body moves are uniform in direction; translations sample volume uniformly inside a ball.
 Vec3 random_unit_vector(Rng& rng)
 {
     const double z = 2.0 * rng.uniform() - 1.0;
@@ -137,6 +140,8 @@ Vec3 random_ball_delta(double radius, Rng& rng)
     return random_unit_vector(rng) * (radius * std::cbrt(rng.uniform()));
 }
 
+// Rank grid cells for the fragment's anchor CA using the same steric and reward model as placement. Initial sites are
+// Boltzmann-weighted among the best cells instead of starting uniformly throughout the grid volume.
 double one_ca_reward(const TargetSamplingContext& target, const Vec3& coordinate, std::size_t channel)
 {
     const double rep = sample_target_repulsion(target.grid, coordinate, channel);
@@ -209,6 +214,7 @@ Vec3 sample_initial_site(const TargetSamplingContext& target, Rng& rng)
     return point;
 }
 
+// Combine a sampled anchor site with a random orientation, expressed around the middle-residue root CA.
 RigidPose initial_pose(const TargetSamplingContext& target,
                        const std::vector<Vec3>& local_coordinates,
                        Rng& rng)
@@ -222,6 +228,8 @@ RigidPose initial_pose(const TargetSamplingContext& target,
     return pose;
 }
 
+// Placement scores only the represented middle fragment: its internal repulsion, target-grid repulsion, and target
+// contact reward. Closure and remaining backbone objectives wait until the complete chain is initialized.
 FragmentEvaluation evaluate_fragment(const State& state,
                                      const RigidPose& pose,
                                      const Runtime& core,
@@ -259,6 +267,7 @@ Scores placement_trace_scores(const FragmentEvaluation& evaluation)
 
 } // namespace
 
+// Use a contiguous half-chain centered on the builder root so torsion and rigid-body placement remain inexpensive.
 std::vector<int> half_chain_fragment_residues(int n_res)
 {
     require(n_res >= 2, "Target placement requires at least two residues");
@@ -278,6 +287,8 @@ bool placement_contact_qualified(int contacts_above_threshold,
            static_cast<double>(contacts_above_threshold) / target_count > required_fraction;
 }
 
+// Prepare atom selections, weights, and initial docking sites once for all trajectories. Perturbation modes skip site
+// construction because their target-relative pose comes directly from the native complex.
 TargetSamplingContext build_target_sampling_context(const TargetGridView& grid,
                                                     const Config& config,
                                                     const Model& model)
@@ -330,6 +341,7 @@ TargetSamplingContext build_target_sampling_context(const TargetGridView& grid,
     return target;
 }
 
+// Apply one rigid pose to locally built coordinates without changing internal geometry.
 std::vector<Vec3> apply_target_pose(const std::vector<Vec3>& local_coordinates,
                                     int root_ca_atom,
                                     const RigidPose& pose)
@@ -344,6 +356,7 @@ std::vector<Vec3> apply_target_pose(const std::vector<Vec3>& local_coordinates,
     return placed;
 }
 
+// Recover the native rigid pose by aligning the builder's middle N-CA-C frame to chain B in the centered target frame.
 RigidPose native_target_pose(const std::vector<Vec3>& local_coordinates,
                              const NativeReference& native_reference,
                              const TargetSamplingContext& target)
@@ -392,6 +405,8 @@ TargetScoreResult score_target_coordinates(const TargetSamplingContext& target,
                                        target.contact_threshold);
 }
 
+// Mixed placement SA proposes fragment torsions, translations, or rotations according to configured probabilities.
+// It returns the best contact-qualified pose, or the best diagnostic fallback if no attempt qualifies.
 PlacementResult place_target_fragment(const Config& config,
                                       const Model&,
                                       const Runtime& core,
@@ -501,6 +516,7 @@ PlacementResult place_target_fragment(const Config& config,
     return fallback;
 }
 
+// Preserve placed middle-fragment torsions and randomly initialize the missing residues before full-chain SA.
 State initialize_full_state_from_placement(const PlacementResult& placement,
                                            const Runtime& core,
                                            Rng& rng)

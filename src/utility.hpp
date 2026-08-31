@@ -1,4 +1,5 @@
-// Internal utility declarations shared by setup, kernels, and sampler modules.
+// Declares shared string, geometry, random-number, and validation helpers. These small operations provide
+// consistent numerical conventions, especially for angle wrapping and internal-coordinate construction.
 #pragma once
 
 #include "types.hpp"
@@ -14,6 +15,7 @@ namespace cc {
 
 inline constexpr double kTwoPi = 2.0 * kPi;
 
+// Shared validation error and deterministic SplitMix-style random-number stream.
 struct Error : public std::runtime_error {
     explicit Error(const std::string& message) : std::runtime_error(message) {}
 };
@@ -43,6 +45,7 @@ struct Rng {
     }
 };
 
+// Text and periodic-number helpers.
 std::string upper(std::string s);
 std::string trim(const std::string& s);
 std::vector<std::string> split_words(const std::string& s);
@@ -51,6 +54,7 @@ double rad2deg(double radians);
 double positive_mod(double x, double m);
 int mod_int(long long x, int n);
 
+// Vector and matrix operations used by coordinate construction and pose transforms.
 Vec3 operator+(const Vec3& a, const Vec3& b);
 Vec3 operator-(const Vec3& a, const Vec3& b);
 Vec3 operator*(const Vec3& a, double s);
@@ -70,6 +74,7 @@ Vec3 mat_col(const Mat3& a, int c);
 Mat3 T(double angle);
 Mat3 R(double angle);
 
+// Geometry, smooth scoring, validation, output, and reproducible-seed utilities.
 double safe_acos(double x);
 double torsion(const Vec3& p1, const Vec3& p2, const Vec3& p3, const Vec3& p4, bool negate = false);
 Vec3 kinematic_chain(const Vec3& p1, const Vec3& p2, const Vec3& p3, double l, double ba, double da);

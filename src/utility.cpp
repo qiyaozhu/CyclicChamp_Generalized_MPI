@@ -1,4 +1,5 @@
-// Shared math, geometry, RNG, string, and error helpers.
+// Implements shared string, geometry, random-number, and validation helpers. These routines define numerical
+// conventions used throughout the code, including torsions, angle wrapping, and internal-coordinate extension.
 #include "utility.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 
 namespace cc {
 
+// Text normalization and unit/periodic arithmetic shared by parsing and statistical-table lookup.
 std::string upper(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -47,6 +49,7 @@ int mod_int(long long x, int n)
     return static_cast<int>(r);
 }
 
+// Lightweight vector and matrix operations support internal-coordinate transforms without external linear algebra.
 Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec3 operator*(const Vec3& a, double s) { return {a.x * s, a.y * s, a.z * s}; }
@@ -126,6 +129,8 @@ Mat3 R(double angle)
     return r;
 }
 
+// Geometry conventions are centralized here: torsions use a signed atan2 definition, and kinematic_chain extends
+// three known atoms by a fixed bond length, bond angle, and dihedral.
 double safe_acos(double x)
 {
     return std::acos(std::min(1.0, std::max(-1.0, x)));
@@ -170,6 +175,7 @@ Vec3 kinematic_chain(const Vec3& p1, const Vec3& p2, const Vec3& p3, double l, d
     return p3 + x * tx + y * ty + z * tz;
 }
 
+// Smooth scoring primitives and common validation/default helpers.
 double soft_square(double x)
 {
     return x <= 1.0 ? x : x * x;
@@ -218,6 +224,7 @@ double angular_difference(double a, double b)
     return positive_mod(a - b + 180.0, 360.0) - 180.0;
 }
 
+// Output escaping and periodic angle normalization preserve canonical diagnostics.
 std::string csv_escape(const std::string& text)
 {
     if (text.find_first_of(",\"\n\r") == std::string::npos) return text;
@@ -235,6 +242,7 @@ double wrap_angle(double angle)
     return positive_mod(angle + kPi, kTwoPi) - kPi;
 }
 
+// Stable integer mixing assigns independent deterministic random streams to trajectories and initialization modes.
 std::uint64_t derive_trajectory_seed(std::uint64_t global_seed, int trajectory_id)
 {
     std::uint64_t x = global_seed ^ (0x9e3779b97f4a7c15ULL * static_cast<std::uint64_t>(trajectory_id));

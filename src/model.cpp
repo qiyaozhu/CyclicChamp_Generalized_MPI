@@ -1,4 +1,5 @@
-// Residue/topology model construction from user config and asset metadata.
+// Builds a chemically annotated peptide topology from the resolved sequence and cyclization settings. It maps
+// public residue names onto supported backbone templates, creates atoms and bonds, and assigns steric types.
 #include "model.hpp"
 
 #include "utility.hpp"
@@ -13,6 +14,8 @@ namespace cc {
 namespace fs = std::filesystem;
 
 namespace {
+// Residue-name helpers separate three identities: the user's requested output name, a supported backbone template,
+// and the statistical-potential templates used for Rama and omega scoring.
 std::string pdb_resname(const std::string& name)
 {
     const std::string n = upper(name);
@@ -183,6 +186,8 @@ std::vector<std::array<std::string, 2>> normalize_backbone_fallback(const std::v
     return out;
 }
 
+// Sequence normalization applies D stereochemistry, N-methylation, and explicit noncanonical fallbacks once. The
+// resulting parallel arrays prevent later model code from reinterpreting residue naming rules inconsistently.
 ResolvedResidues resolve_residue_inputs(const Config& config)
 {
     ResolvedResidues resolved;
@@ -274,6 +279,7 @@ void apply_resolved_metadata(Residue& res, const ResolvedResidues& resolved, int
     res.omega_mirror = resolved.omega_mirror[r] != 0;
 }
 
+// Translate each resolved backbone family into its represented atoms and local attachment behavior.
 Residue residue_definition(const std::string& name, int r_1based, bool is_thioether_cys)
 {
     const std::string n = upper(name);
@@ -309,6 +315,8 @@ Residue residue_definition(const std::string& name, int r_1based, bool is_thioet
     return res;
 }
 
+// Model-assembly helpers assign stable atom indices, load steric types, and derive topological bond distances used
+// to exclude bonded neighbors from nonbonded repulsion.
 void add_atom(Model& model, Idx* idx, const std::string& field, const std::string& name,
               const std::string& res_name, int res_num, const std::string& element,
               const std::string& lj_kind, int res_index)
@@ -380,6 +388,7 @@ std::vector<std::vector<int>> all_pairs_distances(const std::vector<std::vector<
 }
 } // namespace
 
+// Public construction first creates the topology, then attaches per-atom steric parameters and graph distances.
 AtomProperties load_atom_properties(const fs::path& asset_dir)
 {
     return load_atom_properties_impl(asset_dir);
@@ -400,6 +409,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
     model.is_thioether = cyclization == "THIOETHER";
     model.disulfides_1based = config.disulfides;
 
+    // Thioether linker atoms precede residue atoms but are written as part of the N-terminal residue.
     if (model.is_thioether) {
         model.thioether_res = optional_or(config.thioether_res, model.n_res) - 1;
         require(model.thioether_res == model.n_res - 1, "v1 thioether cyclization requires C-terminal CYS/DCYS");
@@ -417,6 +427,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
 
     model.idx.resize(static_cast<std::size_t>(model.n_res));
     model.residues.resize(static_cast<std::size_t>(model.n_res));
+    // Instantiate only the atoms represented by each backbone family; most side chains stop at CB.
     for (int r = 0; r < model.n_res; ++r) {
         Residue res = residue_definition(model.sequence[r], r + 1, model.is_thioether && r == model.n_res - 1);
         apply_resolved_metadata(res, resolved, r);
@@ -452,6 +463,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         model.idx[static_cast<std::size_t>(r)] = idx;
     }
 
+    // Disulfide scoring is centroid-based, but configured pairs must still refer to cysteine templates.
     for (auto pair : model.disulfides_1based) {
         const int r1 = pair[0], r2 = pair[1];
         require(r1 >= 1 && r1 <= model.n_res && r2 >= 1 && r2 <= model.n_res, "Disulfide pair is out of range");
@@ -466,6 +478,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
     if (model.is_thioether) model.cyclization_conect = {model.linker_cp2, model.idx[model.thioether_res].SG};
     else if (model.has_cyclization) model.cyclization_conect = {model.idx.back().C, model.idx.front().N};
 
+    // Expand atom records into flat output and Lennard-Jones arrays used by runtime packing.
     const auto props = load_atom_properties(asset_dir);
     for (int a = 0; a < model.n_atoms; ++a) {
         const Atom& atom = model.atoms[static_cast<std::size_t>(a)];
@@ -479,6 +492,7 @@ Model build_model(const Config& config, const fs::path& asset_dir)
         model.lj_well.push_back(it->second[1]);
     }
 
+    // Build covalent adjacency for bonded-neighbor exclusions, including the selected macrocycle closure topology.
     std::vector<std::vector<int>> adj(static_cast<std::size_t>(model.n_atoms), std::vector<int>(static_cast<std::size_t>(model.n_atoms), 0));
     for (int r = 0; r < model.n_res; ++r) {
         const Idx& id = model.idx[r];

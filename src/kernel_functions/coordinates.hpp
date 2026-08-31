@@ -1,4 +1,5 @@
-// Coordinate-construction kernel interface.
+// Declares the internal-coordinate builders that convert a torsion state into Cartesian atoms. The full-chain
+// builder also reports closure geometry, while fragment builders support target-bound de novo placement.
 #pragma once
 
 #include "types.hpp"

@@ -1,4 +1,5 @@
-// Backbone hydrogen-bond energy, count, and oversaturation kernel.
+// Evaluates backbone donor-acceptor geometry and summarizes both energy and structural quality. Smooth distance
+// and angular functions reward well-oriented hydrogen bonds, while acceptor oversaturation is tracked separately.
 #include "hbond.hpp"
 
 #include "utility.hpp"
@@ -11,6 +12,8 @@
 namespace cc {
 
 namespace {
+// Smooth component functions describe the H--acceptor distance and the donor/acceptor orientation. The annealing
+// ramp broadens these wells early so incomplete chains can discover hydrogen-bonded arrangements.
 double smooth_min(double x)
 {
     if (x < -0.1) return x;
@@ -66,6 +69,8 @@ double polynomial_AHD(double x, const HbondPacked& hb, double ramp)
     return hb.fmax;
 }
 
+// Favorable atom-level interactions are counted using the final, un-ramped geometry. A topology-aware bonus then
+// favors dispersed long-range bonds and penalizes acceptors used by more than two donors.
 std::pair<double, int> hbond_bonus(const std::vector<std::array<int, 2>>& hbonds, int n, bool cyclic,
                                    double penalty, double reward)
 {
@@ -99,6 +104,7 @@ std::pair<double, int> hbond_bonus(const std::vector<std::array<int, 2>>& hbonds
 }
 } // namespace
 
+// Evaluate all precomputed donor/acceptor pairs and return raw energy, favorable-bond count, and oversaturation.
 std::array<double, 3> E_hbond(const std::vector<Vec3>& coordinates, const Runtime& core, double ramp)
 {
     const HbondPacked& hb = core.hbond;

@@ -1,4 +1,5 @@
-// RamaPrePro allowed-space checks and bicubic score evaluation.
+// Evaluates residue-specific Ramachandran preferences from packed RamaPrePro tables. Discrete allowed maps guide
+// de novo initialization and proposals, while bicubic interpolation supplies the continuous phi/psi energy.
 #include "rama.hpp"
 
 #include "utility.hpp"
@@ -8,6 +9,7 @@
 
 namespace cc {
 
+// Fast discrete lookup used when de novo proposals must remain in an allowed Rama region.
 bool rama_allowed(double phi, double psi, const Runtime& core, int r)
 {
     if (core.rama.mirror[static_cast<std::size_t>(r)]) {
@@ -23,6 +25,8 @@ bool rama_allowed(double phi, double psi, const Runtime& core, int r)
 }
 
 namespace {
+// Continuous bicubic interpolation supplies an energy even outside the de novo allowed mask. D-residue tables
+// reuse the corresponding L-residue data by mirroring both torsions before lookup.
 double rama_residue_score(const State& state, const Runtime& core, int r)
 {
     double phi = state.phi[static_cast<std::size_t>(r)];
@@ -62,6 +66,7 @@ double rama_score_state_impl(const State& state, const Runtime& core)
 }
 } // namespace
 
+// Expose both residue diagnostics and the summed objective term from one interpolation implementation.
 std::vector<double> rama_score_by_residue(const State& state, const Runtime& core)
 {
     return rama_score_by_residue_impl(state, core);

@@ -1,4 +1,5 @@
-// Minimal JSON parser used for portable config handling without external libs.
+// Implements the minimal JSON parser used for portable configuration handling. The parser produces a small
+// typed value tree and precise validation errors without requiring an external JSON dependency.
 #include "json.hpp"
 
 #include <cctype>
@@ -8,6 +9,7 @@
 namespace cc::json {
 namespace {
 
+// Recursive-descent parsing keeps byte position in one object so every syntax error reports a useful location.
 class Parser {
 public:
     explicit Parser(const std::string& text) : text_(text) {}
@@ -183,6 +185,7 @@ private:
 
 } // namespace
 
+// Public accessors separate syntax parsing from schema conversion and produce field-specific type errors.
 const Value* Value::find(const std::string& key) const
 {
     if (!is_object()) return nullptr;

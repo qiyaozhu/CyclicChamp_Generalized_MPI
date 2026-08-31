@@ -1,4 +1,5 @@
-// Half-chain target placement and rigid-pose target scoring helpers.
+// Declares target-bound de novo placement and peptide-target scoring helpers. Placement mixes middle-fragment
+// torsion moves with rigid translation and rotation before full-chain SA continues from the selected pose.
 #pragma once
 
 #include "target_grid.hpp"
@@ -10,6 +11,7 @@
 
 namespace cc {
 
+// Rigid pose and pre-ranked initial sites used only by target-bound de novo placement.
 struct RigidPose {
     // Unit quaternion in (w, x, y, z) order and the fixed target-frame
     // position of the middle residue CA.
@@ -22,6 +24,7 @@ struct TargetSite {
     double cumulative_weight = 0.0;
 };
 
+// Immutable target-scoring selections and weights shared by all trajectories.
 struct TargetSamplingContext {
     TargetGridView grid;
     TargetBindingConfig config;
@@ -43,6 +46,7 @@ struct TargetSamplingContext {
     std::vector<TargetSite> initial_sites;
 };
 
+// Best qualified placement or diagnostic fallback returned by middle-fragment SA.
 struct PlacementResult {
     bool has_pose = false;
     bool valid = false;
@@ -67,6 +71,7 @@ using PlacementTraceCallback = std::function<void(const std::vector<Vec3>& coord
                                                    int attempt,
                                                    int step)>;
 
+// Context construction, pose transforms, target evaluation, placement, and full-chain handoff.
 std::vector<int> half_chain_fragment_residues(int n_res);
 bool placement_contact_qualified(int contacts_above_threshold,
                                  int target_count,

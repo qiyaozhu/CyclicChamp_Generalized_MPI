@@ -1,4 +1,5 @@
-// Residue, atom, and built molecular model types.
+// Defines the residue, atom, and molecular-topology records produced during model construction. These
+// descriptive types preserve user identities while also recording the internal templates used for scoring.
 #pragma once
 
 #include <array>
@@ -7,6 +8,7 @@
 
 namespace cc {
 
+// Per-atom output identity and internal force-field classification.
 struct Atom {
     std::string name;
     std::string res_name;
@@ -16,6 +18,7 @@ struct Atom {
     int res_index = -1;
 };
 
+// Per-residue lookup into the flat atom list; absent optional atoms retain -1.
 struct Idx {
     int N = -1;
     int H = -1;
@@ -33,6 +36,7 @@ struct Idx {
     int CD = -1;
 };
 
+// Resolved residue metadata used by coordinate and statistical-potential setup.
 struct Residue {
     std::string name;
     std::string input_name;
@@ -55,6 +59,7 @@ struct Residue {
     std::string n_lj_kind = "Nbb";
 };
 
+// Complete sequence topology before it is flattened into performance-oriented runtime arrays.
 struct Model {
     std::vector<std::string> sequence;
     std::vector<std::string> output_sequence;

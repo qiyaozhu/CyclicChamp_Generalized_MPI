@@ -1,4 +1,5 @@
-// Target-protein PDB parsing, repulsion-grid construction, and reward scoring.
+// Defines target-protein input, sequence-specific repulsion grids, and contact-reward evaluation. The grid
+// replaces repeated peptide-target atom loops with interpolation during placement and full-chain sampling.
 #pragma once
 
 #include "types.hpp"
@@ -12,6 +13,7 @@
 
 namespace cc {
 
+// Target atom types, parsed source data, cached voxel storage, and lightweight read-only views.
 struct TargetProbe {
     double radius = 0.0;
     double well_depth = 0.0;
@@ -74,6 +76,7 @@ struct TargetGridView {
     std::span<const float> values;
 };
 
+// Raw target objective terms and optional per-residue contact diagnostics.
 struct TargetScoreResult {
     double target_rep = 0.0;
     double target_reward = 0.0;
@@ -89,6 +92,7 @@ struct TargetGridCacheResult {
     std::string rebuild_reason;
 };
 
+// PDB preparation and peptide-specific probe selection.
 TargetPdbData read_target_pdb(const std::filesystem::path& pdb_path,
                               const TargetBindingConfig& config,
                               const std::filesystem::path& asset_dir,
@@ -98,6 +102,7 @@ std::vector<std::size_t> peptide_probe_channels(const Model& model,
                                                 std::span<const TargetProbe> probes);
 std::vector<int> reward_eligible_ca_atoms(const Model& model);
 
+// Deterministic grid identity, construction, and read-only view creation.
 std::uint64_t target_grid_cache_key(const TargetPdbData& target,
                                     const TargetBindingConfig& config,
                                     std::span<const TargetProbe> probes);
@@ -110,6 +115,7 @@ TargetGridData build_target_grid(const TargetPdbData& target,
                                  std::uint64_t cache_key);
 TargetGridView view_target_grid(const TargetGridData& grid);
 
+// Interpolated steric and smooth contact-reward evaluation.
 double sample_target_repulsion(const TargetGridView& grid,
                                const Vec3& coordinate,
                                std::size_t probe_channel);
@@ -127,9 +133,11 @@ TargetScoreResult score_target_binding_subset(const TargetGridView& grid,
                                               bool include_contacts = false,
                                               double contact_threshold = 1.0);
 
+// Centered target-frame transforms used by sampling and PDB output.
 Vec3 target_to_original_frame(const TargetGridData& grid, const Vec3& centered);
 Vec3 original_to_target_frame(const TargetGridData& grid, const Vec3& original);
 
+// Validated cache lifecycle.
 void write_target_grid_cache(const TargetGridData& grid, const std::filesystem::path& path);
 TargetGridData read_target_grid_cache(const std::filesystem::path& path,
                                       std::uint64_t expected_cache_key);

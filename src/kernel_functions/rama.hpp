@@ -1,4 +1,5 @@
-// Rama score kernel interface.
+// Declares Ramachandran allowed-space checks and statistical energies. De novo initialization uses the allowed
+// map, while every workflow can use the continuous energy to favor residue-appropriate phi/psi combinations.
 #pragma once
 
 #include "types.hpp"

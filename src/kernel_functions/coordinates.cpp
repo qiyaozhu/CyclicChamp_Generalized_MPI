@@ -1,4 +1,5 @@
-// Backbone and sidechain coordinate construction from torsion state.
+// Rebuilds peptide backbone, idealized side-chain anchor atoms, and topology-specific linkers from a torsion state.
+// Closure is not imposed directly: the builder reports virtual/real atom mismatch for the closure energy to score.
 #include "coordinates.hpp"
 
 #include "utility.hpp"
@@ -8,6 +9,8 @@
 namespace cc {
 
 namespace {
+// Local atom attachment helpers add carbonyl oxygen, hydrogens, and the limited side-chain atoms represented
+// by each backbone template after the main-chain N/CA/C trace has been built.
 void attach_alpha_h(std::vector<Vec3>& coordinates, const Runtime& core, int r, const Vec3& N, const Vec3& CA,
                     const Vec3& CB, double sgn)
 {
@@ -163,6 +166,8 @@ void attach_thioether_linker(std::vector<Vec3>& coordinates, const State& state,
     geom.virtual_CO = virtual_CO;
 }
 
+// Rooting the chain near its center limits coordinate drift and supports the same forward/reverse construction
+// used by target placement. The two halves meet only through virtual closure atoms evaluated below.
 std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(const State& state, const Runtime& core)
 {
     require(core.n_res >= 2, "Middle-root coordinate builder requires at least two residues");
@@ -264,6 +269,7 @@ std::pair<std::vector<Vec3>, CoordinateGeometry> build_middle_root_coordinates(c
 }
 } // namespace
 
+// Public full-chain and placement-fragment builders share the same ideal geometry and torsion conventions.
 std::pair<std::vector<Vec3>, CoordinateGeometry> build_general_coordinates(const State& state, const Runtime& core)
 {
     return build_middle_root_coordinates(state, core);
@@ -344,6 +350,8 @@ std::vector<Vec3> build_middle_fragment_coordinates(const State& state,
     return coordinates;
 }
 
+// The closing amide omega is not an independent builder state at the middle-root seam, so measure it from the
+// four rebuilt atoms when the omega energy is evaluated.
 double amide_closing_omega_from_coordinates(const std::vector<Vec3>& coordinates, const Runtime& core)
 {
     if (core.n_res <= 0) throw std::runtime_error("Cannot compute closing omega without residues");

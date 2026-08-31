@@ -1,4 +1,5 @@
-// Node-shared MPI storage for an immutable target-grid payload.
+// Declares node-shared MPI storage for an immutable target-grid payload. One rank per node receives voxel
+// data, then exposes it through a shared-memory window to avoid a full grid copy on every worker.
 #pragma once
 
 #include "target_grid.hpp"

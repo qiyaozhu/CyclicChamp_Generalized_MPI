@@ -1,4 +1,5 @@
-// State initialization and simulated-annealing proposal moves.
+// Creates initial torsion states and proposes temperature-scheduled moves for simulated annealing. De novo omega
+// moves remain in cis/trans windows, whereas native perturbation starts from exact extracted values and is free.
 #include "proposal.hpp"
 
 #include "rama.hpp"
@@ -12,6 +13,8 @@
 namespace cc {
 
 namespace {
+// Shared low-level helpers validate native coordinates, wrap complete states, and apply one residue's scheduled
+// phi/psi/omega move under the selected de novo or perturbation proposal policy.
 const Vec3& native_coord(const NativeReference& native_ref, int atom_index, const std::string& label)
 {
     if (!native_ref.enabled) throw Error("Native reference is required for perturbation trajectories");
@@ -103,6 +106,8 @@ void propose_residue_torsions(State& out,
 }
 } // namespace
 
+// De novo omega initialization assigns each bond to the nearest permitted cis/trans basin. This bounded policy
+// is intentionally separate from native perturbation, which never projects extracted or proposed omegas.
 OmegaClamp clamp_omega_to_allowed(double omega, bool is_nsub, bool is_pro)
 {
     const double bound = deg2rad(is_nsub ? 20.0 : 5.0);
@@ -127,6 +132,7 @@ OmegaClamp clamp_omega_to_allowed(double omega, bool is_nsub, bool is_pro)
     return best;
 }
 
+// De novo initialization samples residue-specific allowed Rama bins and appropriate cis/trans omega basins.
 State initialize_state(const Runtime& core, Rng& rng)
 {
     State state;
@@ -167,6 +173,8 @@ State initialize_state(const Runtime& core, Rng& rng)
     return wrap_state(std::move(state));
 }
 
+// Native initialization extracts every builder torsion from the supplied Cartesian trace. The coordinates are
+// then discarded; all subsequent candidates are rebuilt with CyclicChamp's internal geometry.
 State native_state_from_reference(const NativeReference& native_ref, const Runtime& core)
 {
     State state;
@@ -257,6 +265,7 @@ State native_state_from_reference(const NativeReference& native_ref, const Runti
     return wrap_state(std::move(state));
 }
 
+// A trajectory begins near, but not exactly at, the extracted native torsion state.
 State initialize_perturbed_state(const State& native_state,
                                  const Runtime& core,
                                  double perturb_deg,
@@ -279,6 +288,7 @@ State initialize_perturbed_state(const State& native_state,
     return wrap_state(std::move(state));
 }
 
+// Full-chain SA moves every residue and, for thioethers, every linker torsion using the per-step schedule.
 State propose_state_move(const State& state,
                          const Runtime& core,
                          int step_index,
@@ -304,6 +314,7 @@ State propose_state_move(const State& state,
     return out;
 }
 
+// Target placement can restrict a proposal to its currently represented middle-fragment residues.
 State propose_residue_torsion_move(const State& state,
                                    const Runtime& core,
                                    std::span<const int> residues,

@@ -1,4 +1,5 @@
-// Repulsive score kernel interface.
+// Declares the peptide internal steric-repulsion score. A truncated Lennard-Jones-style term penalizes atomic
+// overlap, with subset evaluation available for the middle fragment used during target placement.
 #pragma once
 
 #include "types.hpp"

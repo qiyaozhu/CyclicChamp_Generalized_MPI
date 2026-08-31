@@ -1,4 +1,5 @@
-// State initialization and proposal kernel interface.
+// Declares torsion-state initialization and simulated-annealing proposal moves. De novo states follow allowed
+// Rama and cis/trans regions, whereas native perturbation preserves extracted torsions and moves omegas freely.
 #pragma once
 
 #include "types.hpp"
@@ -8,12 +9,14 @@
 
 namespace cc {
 
+// De novo omega-basin metadata; native perturbation records it for diagnostics but does not enforce it.
 struct OmegaClamp {
     double omega = 0.0;
     double target = 0.0;
     double bound = 0.0;
 };
 
+// Policy switches let one proposal implementation serve constrained de novo and score-guided perturbation modes.
 enum class RamaProposalPolicy {
     EnforceAllowed,
     ScoreOnly,
@@ -24,6 +27,7 @@ enum class OmegaProposalPolicy {
     Unconstrained,
 };
 
+// State initialization paths and scheduled SA move entry points.
 State initialize_state(const Runtime& core, Rng& rng);
 State native_state_from_reference(const NativeReference& native_ref, const Runtime& core);
 State initialize_perturbed_state(const State& native_state,

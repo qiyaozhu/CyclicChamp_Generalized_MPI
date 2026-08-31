@@ -1,4 +1,5 @@
-// Thioether score kernel interface.
+// Declares the learned thioether linker-dihedral energy. The model evaluates three coupled geometric dihedrals so
+// sampled closures favor arrangements represented in the fitted cyclic-peptide reference distribution.
 #pragma once
 
 #include "types.hpp"
