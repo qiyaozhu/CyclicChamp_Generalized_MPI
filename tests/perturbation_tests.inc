@@ -1,4 +1,4 @@
-// Direct-native and amide-to-thioether perturbation tests.
+// Direct-native and bidirectional amide/thioether perturbation tests.
 void test_native_perturbation_initialization(const fs::path& asset_dir)
 {
     cc::Config cfg = cc::parse_config_json(R"json({
@@ -478,4 +478,313 @@ void test_amide_source_full_chain_thioether_torsions(const fs::path& asset_dir)
               manifest_text.find("translation_k0") == std::string::npos &&
               manifest_text.find("rotation_k0") == std::string::npos,
           "combined perturbation manifest should omit unused rigid-body placement settings");
+}
+
+void test_thioether_source_full_chain_amide_torsions(const fs::path& asset_dir)
+{
+    cc::Config source_config = cc::parse_config_json(R"json({
+      "mode":"de_novo",
+      "sequence":["TRP","ALA","GLY","ALA","CYS"],
+      "cyclization":{"type":"thioether","thioether_res":5},
+      "weights":{"hbond":0},
+      "criteria":{"hbond_count":0}
+    })json");
+    cc::validate_config(source_config);
+    const cc::Model source_model = cc::build_model(source_config, asset_dir);
+    const cc::Runtime source_core = cc::build_runtime(source_model, source_config, asset_dir);
+    cc::State source_state = fixed_coordinate_test_state(source_core);
+    source_state.omega[0] = deg2rad_test(147.0);
+    source_state.omega[4] = deg2rad_test(-151.0);
+    source_state.thioether_chi = {
+        deg2rad_test(61.0), deg2rad_test(-74.0),
+        deg2rad_test(83.0), deg2rad_test(-109.0)};
+    const auto [source_coordinates, source_geometry] =
+        cc::build_general_coordinates(source_state, source_core);
+    check(std::isfinite(source_geometry.cyc),
+          "synthetic thioether source closure should be finite");
+
+    const fs::path source_pdb =
+        fs::temp_directory_path() / "cyclicchamp_thioether_to_amide_source.pdb";
+    cc::write_pdb(source_coordinates, source_model, source_pdb);
+
+    cc::Config config = cc::parse_config_json(R"json({
+      "mode":"thioether_to_amide_perturbation",
+      "sequence":["ALA","ALA","ALA","ALA","ALA","ALA"],
+      "cyclization":{"type":"amide"},
+      "weights":{"hbond":0},
+      "criteria":{"hbond_count":0},
+      "perturbation":{
+        "native_pdb":"unused.pdb",
+        "initial_torsion_perturb":10,
+        "rmsd":{"weight":300,"maximum":2}
+      }
+    })json");
+    config.perturbation.native_pdb = source_pdb.string();
+    cc::validate_config(config);
+    const cc::Model model = cc::build_model(config, asset_dir);
+    const cc::Runtime core = cc::build_runtime(model, config, asset_dir);
+    const cc::NativeReference native = cc::build_native_reference(config, model, core);
+
+    check(model.n_res == 6 &&
+              std::all_of(model.output_sequence.begin(), model.output_sequence.end(),
+                          [](const std::string& name) { return name == "ALA"; }),
+          "reverse conversion should use its explicit all-alanine output sequence");
+    check(!model.is_thioether && model.linker_cp2 < 0 && model.linker_co < 0 &&
+              model.linker_op1 < 0 && !core.compute_thioether,
+          "reverse conversion output must use only the amide topology");
+    check(native.atom_indices.size() == 16 && native.coordinates.size() == 16,
+          "reverse conversion RMSD must contain source residues 1-4 N/CA/C/O");
+
+    for (int r = 0; r < 4; ++r) {
+        const std::array<std::pair<int, int>, 4> backbone{{
+            {core.N[r], source_core.N[r]}, {core.CA[r], source_core.CA[r]},
+            {core.C[r], source_core.C[r]}, {core.O[r], source_core.O[r]},
+        }};
+        for (const auto [destination, source] : backbone) {
+            check_close(distance(native.model_coordinates[static_cast<std::size_t>(destination)],
+                                 source_coordinates[static_cast<std::size_t>(source)]),
+                        0.0, 1e-3, "shared thioether-to-amide backbone mapping");
+        }
+    }
+
+    const int source_cys = source_core.n_res - 1;
+    const int penultimate = core.n_res - 2;
+    const int last = core.n_res - 1;
+    const std::array<std::pair<int, int>, 7> converted_atoms{{
+        {core.N[penultimate], source_core.N[source_cys]},
+        {core.CA[penultimate], source_core.CA[source_cys]},
+        {core.C[penultimate], source_core.CB[source_cys]},
+        {core.N[last], source_core.SG[source_cys]},
+        {core.CA[last], source_core.linker_CP2},
+        {core.C[last], source_core.linker_CO},
+        {core.O[last], source_core.linker_OP1},
+    }};
+    for (const auto [destination, source] : converted_atoms) {
+        check_close(distance(native.model_coordinates[static_cast<std::size_t>(destination)],
+                             source_coordinates[static_cast<std::size_t>(source)]),
+                    0.0, 1e-3, "terminal CYS/linker reverse atom mapping");
+    }
+
+    const cc::State mapped = cc::native_state_from_reference(native, core);
+    check(mapped.thioether_chi.empty(),
+          "amide output state must not retain thioether torsion storage");
+    for (int r = 0; r < 4; ++r) {
+        check_angle_close(mapped.phi[static_cast<std::size_t>(r)],
+                          source_state.phi[static_cast<std::size_t>(r)], 3e-3,
+                          "shared reverse-mapped phi");
+        check_angle_close(mapped.psi[static_cast<std::size_t>(r)],
+                          source_state.psi[static_cast<std::size_t>(r)], 3e-3,
+                          "shared reverse-mapped psi");
+    }
+    for (int r = 0; r < source_core.n_res; ++r) {
+        check_angle_close(mapped.omega[static_cast<std::size_t>(r)],
+                          source_state.omega[static_cast<std::size_t>(r)], 3e-3,
+                          "shared and junction reverse-mapped omega");
+    }
+    const double expected_penultimate_phi = cc::torsion(
+        source_coordinates[static_cast<std::size_t>(source_core.C[3])],
+        source_coordinates[static_cast<std::size_t>(source_core.N[source_cys])],
+        source_coordinates[static_cast<std::size_t>(source_core.CA[source_cys])],
+        source_coordinates[static_cast<std::size_t>(source_core.CB[source_cys])], true);
+    check_angle_close(mapped.phi[static_cast<std::size_t>(penultimate)],
+                      expected_penultimate_phi, 3e-3,
+                      "terminal CYS orientation should become penultimate amide phi");
+    check_angle_close(mapped.psi[static_cast<std::size_t>(penultimate)],
+                      cc::torsion(
+                          source_coordinates[static_cast<std::size_t>(source_core.N[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.CA[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.CB[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.SG[source_cys])], true),
+                      3e-3,
+                      "CYS N-CA-CB-SG should become penultimate amide psi");
+    check_angle_close(mapped.omega[static_cast<std::size_t>(last)],
+                      cc::torsion(
+                          source_coordinates[static_cast<std::size_t>(source_core.CA[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.CB[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.SG[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.linker_CP2)], true),
+                      3e-3,
+                      "CYS CA-CB-SG-CP2 should become final amide omega");
+    check_angle_close(mapped.phi[static_cast<std::size_t>(last)],
+                      cc::torsion(
+                          source_coordinates[static_cast<std::size_t>(source_core.CB[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.SG[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.linker_CP2)],
+                          source_coordinates[static_cast<std::size_t>(source_core.linker_CO)], true),
+                      3e-3,
+                      "CYS CB-SG-CP2-CO should become final amide phi");
+    check_angle_close(mapped.psi[static_cast<std::size_t>(last)],
+                      cc::torsion(
+                          source_coordinates[static_cast<std::size_t>(source_core.SG[source_cys])],
+                          source_coordinates[static_cast<std::size_t>(source_core.linker_CP2)],
+                          source_coordinates[static_cast<std::size_t>(source_core.linker_CO)],
+                          source_coordinates[static_cast<std::size_t>(source_core.N[0])], true),
+                      3e-3,
+                      "SG-CP2-CO-N1 should become final amide psi");
+
+    const auto [rebuilt, rebuilt_geometry] = cc::build_general_coordinates(mapped, core);
+    check(std::isfinite(rebuilt_geometry.cyc),
+          "reverse-mapped ideal amide closure should be finite");
+    cc::Rng zero_rng(20260910);
+    const cc::State zero_perturb = cc::initialize_perturbed_state(
+        mapped, core, 0.0, zero_rng, false);
+    for (int r = 0; r < core.n_res; ++r) {
+        check_angle_close(zero_perturb.phi[static_cast<std::size_t>(r)],
+                          mapped.phi[static_cast<std::size_t>(r)], 1e-14,
+                          "zero-random reverse initialization should preserve phi");
+        check_angle_close(zero_perturb.psi[static_cast<std::size_t>(r)],
+                          mapped.psi[static_cast<std::size_t>(r)], 1e-14,
+                          "zero-random reverse initialization should preserve psi");
+        check_angle_close(zero_perturb.omega[static_cast<std::size_t>(r)],
+                          mapped.omega[static_cast<std::size_t>(r)], 1e-14,
+                          "zero-random reverse initialization should preserve omega");
+    }
+    bool restored_source_cartesian = true;
+    for (const auto [destination, source] : converted_atoms) {
+        restored_source_cartesian = restored_source_cartesian &&
+            distance(rebuilt[static_cast<std::size_t>(destination)],
+                     source_coordinates[static_cast<std::size_t>(source)]) < 1e-8;
+    }
+    check(!restored_source_cartesian,
+          "reverse conversion candidates must be rebuilt rather than restoring source coordinates");
+
+    const double rmsd = cc::candidate_native_rmsd(rebuilt, native);
+    check(std::isfinite(rmsd), "reverse conversion shared-region RMSD should be finite");
+    std::vector<cc::Vec3> converted_region_changed = rebuilt;
+    for (const int r : {penultimate, last}) {
+        for (int atom = 0; atom < model.n_atoms; ++atom) {
+            if (model.res_num[static_cast<std::size_t>(atom)] == r + 1) {
+                converted_region_changed[static_cast<std::size_t>(atom)].x += 100.0;
+            }
+        }
+    }
+    check_close(cc::candidate_native_rmsd(converted_region_changed, native), rmsd, 1e-12,
+                "terminal CYS/linker-derived amide residues must be excluded from RMSD");
+
+    cc::Rng perturb_rng(20260910);
+    const cc::State perturbed = cc::initialize_perturbed_state(
+        mapped, core, config.perturbation.initial_torsion_perturb, perturb_rng, false);
+    for (int r = 0; r < core.n_res; ++r) {
+        check_angle_close(perturbed.omega[static_cast<std::size_t>(r)],
+                          mapped.omega[static_cast<std::size_t>(r)], 1e-14,
+                          "reverse conversion initialization must preserve mapped omegas");
+        check(std::abs(cc::wrap_angle(perturbed.phi[static_cast<std::size_t>(r)] -
+                                      mapped.phi[static_cast<std::size_t>(r)])) <=
+                  deg2rad_test(10.0) + 1e-14,
+              "reverse conversion initial phi must stay within its configured radius");
+        check(std::abs(cc::wrap_angle(perturbed.psi[static_cast<std::size_t>(r)] -
+                                      mapped.psi[static_cast<std::size_t>(r)])) <=
+                  deg2rad_test(10.0) + 1e-14,
+              "reverse conversion initial psi must stay within its configured radius");
+    }
+    cc::Rng proposal_rng(20260911);
+    const cc::State proposed = cc::propose_state_move(
+        perturbed, core, 0, proposal_rng,
+        cc::RamaProposalPolicy::ScoreOnly,
+        cc::OmegaProposalPolicy::Unconstrained);
+    for (int r = 0; r < core.n_res; ++r) {
+        const std::size_t index = static_cast<std::size_t>(r);
+        check(std::abs(cc::wrap_angle(proposed.phi[index] - perturbed.phi[index])) > 1e-12 &&
+                  std::abs(cc::wrap_angle(proposed.psi[index] - perturbed.psi[index])) > 1e-12 &&
+                  std::abs(cc::wrap_angle(proposed.omega[index] - perturbed.omega[index])) > 1e-12,
+              "reverse perturbation SA should propose every phi/psi/omega without fixed residues");
+    }
+
+    check(model.cyclization_conect == std::array<int, 2>{model.idx.back().C, model.idx.front().N},
+          "reverse conversion output must connect the final amide carbonyl to N1");
+    const fs::path output_pdb =
+        fs::temp_directory_path() / "cyclicchamp_thioether_to_amide_output.pdb";
+    cc::write_pdb(rebuilt, model, output_pdb);
+    std::ifstream output_in(output_pdb);
+    const std::string output_text((std::istreambuf_iterator<char>(output_in)),
+                                  std::istreambuf_iterator<char>());
+    fs::remove(output_pdb);
+    check(output_text.find("CP2") == std::string::npos &&
+              output_text.find("OP1") == std::string::npos &&
+              output_text.find(" SG ") == std::string::npos &&
+              output_text.find("CONECT") != std::string::npos,
+          "reverse conversion PDB must contain only an amide-cyclized peptide");
+
+    const fs::path manifest =
+        fs::temp_directory_path() / "cyclicchamp_thioether_to_amide_manifest.json";
+    cc::write_manifest(config, model, core, 1, 20260910, manifest);
+    std::ifstream manifest_in(manifest);
+    const std::string manifest_text((std::istreambuf_iterator<char>(manifest_in)),
+                                    std::istreambuf_iterator<char>());
+    fs::remove(manifest);
+    check(manifest_text.find("\"mode\": \"thioether_to_amide_perturbation\"") !=
+              std::string::npos,
+          "reverse conversion manifest should report the canonical mode name");
+    cc::TrajectoryResult reverse_result;
+    reverse_result.mode = cc::RunMode::ThioetherToAmidePerturbation;
+    check(cc::result_to_csv_row(reverse_result).ends_with(
+              ",thioether_to_amide_perturbation\n"),
+          "reverse conversion CSV row should report the canonical mode name");
+
+    auto expect_source_error = [&](const fs::path& path, const std::string& expected) {
+        cc::Config invalid = config;
+        invalid.perturbation.native_pdb = path.string();
+        bool rejected = false;
+        std::string message;
+        try {
+            (void)cc::build_native_reference(invalid, model, core);
+        } catch (const std::exception& error) {
+            rejected = true;
+            message = error.what();
+        }
+        check(rejected && message.find(expected) != std::string::npos,
+              "malformed reverse-conversion source should report its missing topology data");
+    };
+
+    std::ifstream source_in(source_pdb);
+    std::vector<std::string> source_lines;
+    std::string source_line;
+    while (std::getline(source_in, source_line)) source_lines.push_back(source_line);
+    for (const std::string& missing_atom : {std::string{"SG"}, std::string{"CP2"},
+                                           std::string{"CO"}, std::string{"OP1"}}) {
+        const fs::path invalid_pdb = fs::temp_directory_path() /
+            ("cyclicchamp_reverse_missing_" + missing_atom + ".pdb");
+        std::ofstream invalid_out(invalid_pdb);
+        for (const std::string& pdb_line : source_lines) {
+            if (pdb_line.size() >= 16 &&
+                cc::trim(pdb_line.substr(12, 4)) == missing_atom) continue;
+            invalid_out << pdb_line << '\n';
+        }
+        invalid_out.close();
+        expect_source_error(invalid_pdb,
+                            missing_atom == "SG" ? "N/CA/CB/SG" : "CP2/CO/OP1");
+        fs::remove(invalid_pdb);
+    }
+
+    const fs::path wrong_terminal =
+        fs::temp_directory_path() / "cyclicchamp_reverse_non_cys_terminal.pdb";
+    std::ofstream wrong_terminal_out(wrong_terminal);
+    for (std::string pdb_line : source_lines) {
+        if (pdb_line.size() >= 27 &&
+            cc::trim(pdb_line.substr(21, 1)) == "B" &&
+            std::stoi(pdb_line.substr(22, 4)) == source_model.n_res) {
+            pdb_line.replace(17, 3, "ALA");
+        }
+        wrong_terminal_out << pdb_line << '\n';
+    }
+    wrong_terminal_out.close();
+    expect_source_error(wrong_terminal, "must end in CYS/CYX");
+    fs::remove(wrong_terminal);
+
+    cc::Config wrong_count = config;
+    wrong_count.sequence.push_back("ALA");
+    wrong_count.sequence_explicit = true;
+    const cc::Model wrong_count_model = cc::build_model(wrong_count, asset_dir);
+    const cc::Runtime wrong_count_core = cc::build_runtime(
+        wrong_count_model, wrong_count, asset_dir);
+    bool count_rejected = false;
+    try {
+        (void)cc::build_native_reference(wrong_count, wrong_count_model, wrong_count_core);
+    } catch (const std::exception& error) {
+        count_rejected = std::string(error.what()).find("contains 5 residues; expected 6") !=
+                         std::string::npos;
+    }
+    check(count_rejected, "reverse conversion must require output length = source length + 1");
+
+    fs::remove(source_pdb);
 }

@@ -200,6 +200,23 @@ void test_config_defaults()
           "amide-to-thioether source topology parse");
     check(!mapped.perturbation.rmsd, "omitted RMSD object should disable RMSD");
 
+    cc::Config reverse_mapped = cc::parse_config_json(R"json({
+      "mode":"thioether_to_amide_perturbation",
+      "sequence":["ALA","ALA","ALA","ALA","ALA","ALA"],
+      "cyclization":{"type":"amide"},
+      "perturbation":{"native_pdb":"native.pdb","rmsd":{}}
+    })json");
+    cc::validate_config(reverse_mapped);
+    check(reverse_mapped.mode == cc::RunMode::ThioetherToAmidePerturbation,
+          "thioether-to-amide source topology parse");
+    check(reverse_mapped.sequence_explicit,
+          "thioether-to-amide output sequence must be recorded as explicit");
+    check(reverse_mapped.perturbation.rmsd.has_value(),
+          "reverse topology conversion should use the common optional RMSD settings");
+    check(cc::resolved_config_json(reverse_mapped).find(
+              "\"mode\": \"thioether_to_amide_perturbation\"") != std::string::npos,
+          "resolved configuration should serialize the reverse topology mode");
+
     try {
         cc::Config invalid = cc::parse_config_json(R"json({
           "sequence":["ALA","ALA","ALA","ALA","CYS"],
@@ -305,16 +322,26 @@ void test_config_defaults()
     expect_rejected_with(
         R"json({"mode":"amide_to_thioether_perturbation","sequence":["ALA","ALA","CYS"],"cyclization":{"type":"thioether","thioether_res":3},"perturbation":{"native_pdb":"native.pdb"},"target_binding":{"target_residues":[{"chain":"B","residue":1}]}})json",
         "perturbation target residues must select chain A");
+    expect_rejected_with(
+        R"json({"mode":"thioether_to_amide_perturbation","cyclization":{"type":"amide"},"perturbation":{"native_pdb":"native.pdb"}})json",
+        "requires an explicit output sequence");
+    expect_rejected_with(
+        R"json({"mode":"thioether_to_amide_perturbation","sequence":["ALA","ALA","ALA","ALA"],"cyclization":{"type":"thioether","thioether_res":4},"perturbation":{"native_pdb":"native.pdb"}})json",
+        "requires amide cyclization");
+    expect_rejected_with(
+        R"json({"mode":"thioether_to_amide_perturbation","sequence":["ALA","ALA","ALA","ALA"],"cyclization":{"type":"amide","thioether_res":4},"perturbation":{"native_pdb":"native.pdb"}})json",
+        "cyclization.thioether_res is not valid");
     expect_rejected_with(R"json({"mode":"de_novo","cyclization":{"type":"linear"}})json",
                          "cyclization.type must be amide, thioether, or none");
 }
 
 void test_mode_matrix_and_cli_overrides()
 {
-    const std::array<const char*, 3> mode_configs{{
+    const std::array<const char*, 4> mode_configs{{
         R"json({"mode":"de_novo","sequence":["ALA","ALA","ALA"]})json",
         R"json({"mode":"native_perturbation","sequence":["ALA","ALA","ALA"],"perturbation":{"native_pdb":"native.pdb"}})json",
         R"json({"mode":"amide_to_thioether_perturbation","sequence":["ALA","ALA","CYS"],"cyclization":{"type":"thioether","thioether_res":3},"perturbation":{"native_pdb":"native.pdb"}})json",
+        R"json({"mode":"thioether_to_amide_perturbation","sequence":["ALA","ALA","ALA","ALA"],"cyclization":{"type":"amide"},"perturbation":{"native_pdb":"native.pdb"}})json",
     }};
     for (const char* text : mode_configs) {
         cc::Config standalone = cc::parse_config_json(text);

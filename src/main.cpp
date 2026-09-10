@@ -178,7 +178,7 @@ int main(int argc, char** argv)
             const auto [native_local, geometry] = cc::build_general_coordinates(*native_state, core);
             (void)geometry;
             native_target_pose = cc::native_target_pose(
-                native_local, *native_reference, *target_context);
+                native_local, *native_reference, *target_context, core);
         }
 
         if (rank == 0) {

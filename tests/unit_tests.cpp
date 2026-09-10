@@ -282,6 +282,7 @@ int main(int argc, char** argv)
         test_perturbation_scoring_and_criteria(asset_dir);
         test_target_independent_perturbation_backbone_terms(asset_dir);
         test_amide_source_full_chain_thioether_torsions(asset_dir);
+        test_thioether_source_full_chain_amide_torsions(asset_dir);
         test_public_residue_resolution(asset_dir);
         test_cyclosporine_rama_metadata(asset_dir);
         test_rama_by_residue_sum(asset_dir);

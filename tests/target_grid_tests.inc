@@ -267,7 +267,7 @@ void test_target_fragment_placement_helpers(const fs::path& asset_dir)
         native_reference.atom_indices.push_back(model.idx[static_cast<std::size_t>(residue)].O);
     }
     const cc::RigidPose recovered_pose = cc::native_target_pose(
-        full_coordinates, native_reference, target);
+        full_coordinates, native_reference, target, core);
     const std::vector<cc::Vec3> recovered = cc::apply_target_pose(
         full_coordinates, root_ca, recovered_pose);
     for (int atom : {model.idx[3].N, model.idx[3].CA, model.idx[3].C,

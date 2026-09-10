@@ -28,8 +28,12 @@ RunMode parse_run_mode(const json::Value& value)
     if (mode == "AMIDE_TO_THIOETHER_PERTURBATION") {
         return RunMode::AmideToThioetherPerturbation;
     }
+    if (mode == "THIOETHER_TO_AMIDE_PERTURBATION") {
+        return RunMode::ThioetherToAmidePerturbation;
+    }
     throw json::Error(
-        "mode must be de_novo, native_perturbation, or amide_to_thioether_perturbation");
+        "mode must be de_novo, native_perturbation, amide_to_thioether_perturbation, "
+        "or thioether_to_amide_perturbation");
 }
 
 void reject_unknown_keys(const json::Value& object,
@@ -378,6 +382,7 @@ std::string run_mode_name(RunMode mode)
     case RunMode::DeNovo: return "de_novo";
     case RunMode::NativePerturbation: return "native_perturbation";
     case RunMode::AmideToThioetherPerturbation: return "amide_to_thioether_perturbation";
+    case RunMode::ThioetherToAmidePerturbation: return "thioether_to_amide_perturbation";
     }
     throw Error("Unknown run mode");
 }
@@ -390,6 +395,11 @@ bool is_perturbation_mode(RunMode mode)
 bool is_amide_to_thioether_mode(RunMode mode)
 {
     return mode == RunMode::AmideToThioetherPerturbation;
+}
+
+bool is_thioether_to_amide_mode(RunMode mode)
+{
+    return mode == RunMode::ThioetherToAmidePerturbation;
 }
 
 RunSpecification derive_run_spec(const Config& config)
@@ -471,7 +481,10 @@ Config parse_config_json(const std::string& text)
         config.mode = parse_run_mode(*v);
         config.mode_explicit = true;
     }
-    if (auto v = root.find("sequence")) config.sequence = json_string_array(*v, "sequence");
+    if (auto v = root.find("sequence")) {
+        config.sequence = json_string_array(*v, "sequence");
+        config.sequence_explicit = true;
+    }
     if (auto v = root.find("d_positions")) config.d_positions = json_int_array(*v, "d_positions");
     if (auto v = root.find("n_methyl_positions")) config.n_methyl_positions = json_int_array(*v, "n_methyl_positions");
     if (auto v = root.find("backbone_fallback")) config.backbone_fallback = parse_backbone_fallback_json(*v);
@@ -576,6 +589,14 @@ void validate_config(const Config& config)
                     "amide_to_thioether_perturbation requires a C-terminal thioether CYS");
             require(upper(trim(config.sequence.back())) == "CYS",
                     "amide_to_thioether_perturbation requires the final sequence residue to be CYS");
+        }
+        if (is_thioether_to_amide_mode(config.mode)) {
+            require(config.sequence_explicit,
+                    "thioether_to_amide_perturbation requires an explicit output sequence");
+            require(cyclization == "AMIDE",
+                    "thioether_to_amide_perturbation requires amide cyclization");
+            require(!config.thioether_res,
+                    "cyclization.thioether_res is not valid for thioether_to_amide_perturbation");
         }
     }
     const TargetBindingConfig& target = config.target_binding;

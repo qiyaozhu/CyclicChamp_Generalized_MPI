@@ -84,7 +84,8 @@ std::vector<Vec3> apply_target_pose(const std::vector<Vec3>& local_coordinates,
                                     const RigidPose& pose);
 RigidPose native_target_pose(const std::vector<Vec3>& local_coordinates,
                              const NativeReference& native_reference,
-                             const TargetSamplingContext& target);
+                             const TargetSamplingContext& target,
+                             const Runtime& core);
 TargetScoreResult score_target_coordinates(const TargetSamplingContext& target,
                                            const std::vector<Vec3>& target_frame_coordinates,
                                            bool include_contacts = false);

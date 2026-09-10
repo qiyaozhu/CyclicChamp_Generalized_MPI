@@ -15,6 +15,7 @@ std::string usage();
 std::string run_mode_name(RunMode mode);
 bool is_perturbation_mode(RunMode mode);
 bool is_amide_to_thioether_mode(RunMode mode);
+bool is_thioether_to_amide_mode(RunMode mode);
 RunSpecification derive_run_spec(const Config& config);
 const std::string& target_structure_pdb(const Config& config);
 std::string_view target_structure_chain(const Config& config);

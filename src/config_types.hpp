@@ -17,6 +17,7 @@ enum class RunMode {
     DeNovo,
     NativePerturbation,
     AmideToThioetherPerturbation,
+    ThioetherToAmidePerturbation,
 };
 
 // Mode-derived runtime capabilities, computed only after canonical validation.
@@ -135,6 +136,7 @@ struct Config {
     RunMode mode = RunMode::DeNovo;
     bool mode_explicit = false;
     std::vector<std::string> sequence{"GLY", "GLY", "GLY", "GLY", "GLY", "GLY", "GLY"};
+    bool sequence_explicit = false;
     std::vector<int> d_positions;
     std::vector<int> n_methyl_positions;
     std::vector<std::array<std::string, 2>> backbone_fallback;

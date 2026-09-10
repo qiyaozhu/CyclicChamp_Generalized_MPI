@@ -57,7 +57,7 @@ int peptide_residue_offset(const TargetGridData* target)
 } // namespace
 
 // Read peptide chain B from the single perturbation complex. Direct-native mode copies matching atoms for torsion
-// extraction; amide-to-thioether mode constructs only the temporary mapped trace required to extract builder state.
+// extraction; topology-conversion modes construct only the temporary mapped trace required to extract builder state.
 NativeReference build_native_reference(const Config& config, const Model& model, const Runtime& core)
 {
     NativeReference native;
@@ -67,7 +67,11 @@ NativeReference build_native_reference(const Config& config, const Model& model,
     native.model_coordinates.assign(static_cast<std::size_t>(model.n_atoms), {});
     native.has_model_coordinate.assign(static_cast<std::size_t>(model.n_atoms), 0);
     const bool amide_to_thioether = is_amide_to_thioether_mode(config.mode);
-    const int rmsd_residue_count = amide_to_thioether ? model.n_res - 1 : model.n_res;
+    const bool thioether_to_amide = is_thioether_to_amide_mode(config.mode);
+    const bool topology_conversion = amide_to_thioether || thioether_to_amide;
+    const int rmsd_residue_count = amide_to_thioether
+        ? model.n_res - 1
+        : (thioether_to_amide ? model.n_res - 2 : model.n_res);
     for (int r = 0; r < rmsd_residue_count; ++r) {
         native.atom_indices.push_back(model.idx[r].N);
         native.atom_indices.push_back(model.idx[r].CA);
@@ -106,7 +110,8 @@ NativeReference build_native_reference(const Config& config, const Model& model,
         else if (atom == "O") { current.O = xyz; current.has_O = true; }
     }
     flush_current();
-    const int expected_residues = model.n_res + (amide_to_thioether ? 1 : 0);
+    const int expected_residues = model.n_res + (amide_to_thioether ? 1 : 0) -
+                                  (thioether_to_amide ? 1 : 0);
     require(static_cast<int>(residues.size()) == expected_residues,
             "Perturbation input peptide chain B contains " +
                 std::to_string(residues.size()) + " residues; expected " +
@@ -126,9 +131,30 @@ NativeReference build_native_reference(const Config& config, const Model& model,
                         std::to_string(residue.number) + " is missing N/CA/C/O");
         }
     }
-    for (int r = 0; r < model.n_res; ++r) {
-        const NativeResidue& residue = residues[static_cast<std::size_t>(r)];
-        if (!amide_to_thioether) {
+    if (thioether_to_amide) {
+        require(model.has_cyclization && !model.is_thioether &&
+                    core.has_cyclization && !core.is_thioether,
+                "thioether_to_amide_perturbation requires an amide model");
+        const NativeResidue& first = residues.front();
+        const NativeResidue& terminal = residues.back();
+        require(comparable_residue_name(terminal.name) == "CYS",
+                "Thioether source peptide must end in CYS/CYX");
+        require(terminal.has_N && terminal.has_CA && terminal.atoms.contains("CB") &&
+                    terminal.atoms.contains("SG"),
+                "Thioether source terminal CYS/CYX is missing N/CA/CB/SG");
+        require(first.atoms.contains("CP2") && first.atoms.contains("CO") &&
+                    first.atoms.contains("OP1"),
+                "Thioether source first peptide residue is missing linker CP2/CO/OP1");
+        for (int r = 0; r < rmsd_residue_count; ++r) {
+            const NativeResidue& residue = residues[static_cast<std::size_t>(r)];
+            require(residue.has_N && residue.has_CA && residue.has_C && residue.has_O,
+                    "Thioether source shared residue " + residue.chain +
+                        std::to_string(residue.number) + " is missing N/CA/C/O");
+        }
+    }
+    if (!topology_conversion) {
+        for (int r = 0; r < model.n_res; ++r) {
+            const NativeResidue& residue = residues[static_cast<std::size_t>(r)];
             const std::string expected = comparable_residue_name(model.output_sequence[static_cast<std::size_t>(r)]);
             const std::string observed = comparable_residue_name(residue.name);
             // Native perturbation can intentionally redesign an internal
@@ -140,17 +166,18 @@ NativeReference build_native_reference(const Config& config, const Model& model,
                     "Native PDB residue " + residue.chain + std::to_string(residue.number) +
                         residue.insertion_code + " is " + observed + "; expected " + expected +
                         " at peptide position " + std::to_string(r + 1));
-        }
-        require(residue.has_N && residue.has_CA && residue.has_C && residue.has_O,
-                "Native PDB does not contain enough complete backbone residues");
-        if (r < rmsd_residue_count) {
-            native.coordinates.push_back(residue.N);
-            native.coordinates.push_back(residue.CA);
-            native.coordinates.push_back(residue.C);
-            native.coordinates.push_back(residue.O);
+            require(residue.has_N && residue.has_CA && residue.has_C && residue.has_O,
+                    "Native PDB does not contain enough complete backbone residues");
         }
     }
-    if (!amide_to_thioether) {
+    for (int r = 0; r < rmsd_residue_count; ++r) {
+        const NativeResidue& residue = residues[static_cast<std::size_t>(r)];
+        native.coordinates.push_back(residue.N);
+        native.coordinates.push_back(residue.CA);
+        native.coordinates.push_back(residue.C);
+        native.coordinates.push_back(residue.O);
+    }
+    if (!topology_conversion) {
         for (int a = 0; a < model.n_atoms; ++a) {
             const int r0 = model.res_num[static_cast<std::size_t>(a)] - 1;
             if (r0 < 0 || r0 >= static_cast<int>(residues.size())) continue;
@@ -161,13 +188,13 @@ NativeReference build_native_reference(const Config& config, const Model& model,
             native.has_model_coordinate[static_cast<std::size_t>(a)] = 1;
         }
     }
+    auto set_native_coordinate = [&](int atom, const Vec3& coordinate) {
+        require(atom >= 0 && static_cast<std::size_t>(atom) < native.model_coordinates.size(),
+                "Mapped topology-conversion atom is outside the model");
+        native.model_coordinates[static_cast<std::size_t>(atom)] = coordinate;
+        native.has_model_coordinate[static_cast<std::size_t>(atom)] = 1;
+    };
     if (amide_to_thioether) {
-        auto set_native_coordinate = [&](int atom, const Vec3& coordinate) {
-            require(atom >= 0 && static_cast<std::size_t>(atom) < native.model_coordinates.size(),
-                    "Mapped amide-to-thioether atom is outside the model");
-            native.model_coordinates[static_cast<std::size_t>(atom)] = coordinate;
-            native.has_model_coordinate[static_cast<std::size_t>(atom)] = 1;
-        };
 
         // Source residues 1..11 remain an ordinary peptide backbone. They are
         // used for torsion extraction and are the complete 44-atom RMSD set.
@@ -204,6 +231,38 @@ NativeReference build_native_reference(const Config& config, const Model& model,
         set_native_coordinate(model.linker_cp2, source13.CA);
         set_native_coordinate(model.linker_co, source13.C);
         set_native_coordinate(model.linker_op1, source13.O);
+    }
+    if (thioether_to_amide) {
+        // Shared residues retain their ordinary peptide-backbone mapping. This
+        // region is also the complete RMSD set for the topology conversion.
+        for (int r = 0; r < model.n_res - 2; ++r) {
+            const NativeResidue& residue = residues[static_cast<std::size_t>(r)];
+            set_native_coordinate(model.idx[static_cast<std::size_t>(r)].N, residue.N);
+            set_native_coordinate(model.idx[static_cast<std::size_t>(r)].CA, residue.CA);
+            set_native_coordinate(model.idx[static_cast<std::size_t>(r)].C, residue.C);
+            set_native_coordinate(model.idx[static_cast<std::size_t>(r)].O, residue.O);
+        }
+
+        // Invert the amide-to-thioether map. The terminal thioether CYS
+        // becomes the penultimate amide backbone, while the sulfur/linker
+        // trace becomes the final amide residue. These coordinates exist only
+        // long enough to extract a complete amide torsion state.
+        const NativeResidue& first = residues.front();
+        const NativeResidue& terminal = residues.back();
+        const int penultimate = model.n_res - 2;
+        const int last = model.n_res - 1;
+        set_native_coordinate(model.idx[static_cast<std::size_t>(penultimate)].N, terminal.N);
+        set_native_coordinate(model.idx[static_cast<std::size_t>(penultimate)].CA, terminal.CA);
+        set_native_coordinate(model.idx[static_cast<std::size_t>(penultimate)].C,
+                              terminal.atoms.at("CB"));
+        set_native_coordinate(model.idx[static_cast<std::size_t>(last)].N,
+                              terminal.atoms.at("SG"));
+        set_native_coordinate(model.idx[static_cast<std::size_t>(last)].CA,
+                              first.atoms.at("CP2"));
+        set_native_coordinate(model.idx[static_cast<std::size_t>(last)].C,
+                              first.atoms.at("CO"));
+        set_native_coordinate(model.idx[static_cast<std::size_t>(last)].O,
+                              first.atoms.at("OP1"));
     }
     return native;
 }

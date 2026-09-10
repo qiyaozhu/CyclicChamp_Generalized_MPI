@@ -1,0 +1,50 @@
+{
+  "schema": "cyclicchamp_run_manifest",
+  "mode": "thioether_to_amide_perturbation",
+  "target_binding": true,
+  "num_trajectories": 100,
+  "steps": 10000,
+  "mpi_size": 16,
+  "seed": 202602,
+  "n_res": 13,
+  "n_atoms": 91,
+  "sequence": ["ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA"],
+  "internal_template_sequence": ["ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA"],
+  "effective_runtime": {
+    "weights": {"cyc": 15, "rep": 0.55000000000000004, "hbond": 10, "rama": 0.10000000000000001, "omega": 2, "thioether": 1, "disulfide": 12},
+    "criteria": {"cyc": 1, "rep": 65, "rama": 78, "hbond_count": 4, "oversat": 0, "disulfide": null},
+    "t0": 129.65000000000001
+  },
+  "resolved_config": {
+  "mode": "thioether_to_amide_perturbation",
+  "sequence": ["ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA", "ALA"],
+  "d_positions": [],
+  "n_methyl_positions": [],
+  "backbone_fallback": {},
+  "cyclization": {"type": "amide", "thioether_res": null},
+  "disulfides": [],
+  "num_trajectories": 100,
+  "steps": 10000,
+  "outdir": "/Users/qzhu/Desktop/CyclicChamp_Generalized_MPI/example_runs/thioether_to_amide_perturbation_pdl1_CyclicChamp",
+  "seed": 202602,
+  "write_pdb": true,
+  "write_trajectory": false,
+  "verbose": true,
+  "asset_dir": "/Users/qzhu/Desktop/CyclicChamp_Generalized_MPI/assets/v1",
+  "rama_cutoff": 12,
+  "rama_cutoff_methyl": 4,
+  "ramp0": 1.5,
+  "weights": {"cyc": 15, "rep": 0.55000000000000004, "hbond": 10, "rama": 0.10000000000000001, "omega": 2, "thioether_dihedral": 1, "disulfide": 12, "target_reward": 10},
+  "schedule": {"t0": null, "c": 30, "b": 10, "phi_psi_k0": 10, "omega_k0": 3, "omega_nsub_k0": 5, "thioether_chi_k0": null, "t0_coeff": {"cyc": 2, "rep": 5, "hbond": 2, "rama": 3, "target_reward": 4}},
+  "criteria": {"cyc": 1, "rep_factor": 5, "rama_factor": 6, "hbond_count": 4, "oversat": 0, "disulfide": null},
+  "hbond": {"penalty": 2, "reward": 2},
+  "thioether_closure": {"w_S": 3, "w_CP2": 1, "w_CO": 1},
+  "target_binding": {
+    "target_residues": [{"chain": "A", "residue": 35}, {"chain": "A", "residue": 36}, {"chain": "A", "residue": 37}, {"chain": "A", "residue": 39}, {"chain": "A", "residue": 44}, {"chain": "A", "residue": 46}, {"chain": "A", "residue": 47}, {"chain": "A", "residue": 48}, {"chain": "A", "residue": 49}, {"chain": "A", "residue": 57}, {"chain": "A", "residue": 94}, {"chain": "A", "residue": 95}, {"chain": "A", "residue": 96}, {"chain": "A", "residue": 104}],
+    "grid": {"spacing": 1, "padding": 15, "sidechain_scale": 0.5, "boundary_margin": 2, "boundary_edge_penalty": 50},
+    "reward": {"radius": 8.5, "sigma": 1.5, "saturation_scale": 1, "gate_center": 1, "gate_width": 0.5},
+    "criteria": {"required_contact_fraction": 0.69999999999999996, "contact_strength_threshold": 0.69999999999999996}
+  },
+  "perturbation": {"native_pdb": "/Users/qzhu/Desktop/CyclicChamp_Generalized_MPI/configs/CyclicChamp_PDL1_redesign_example.pdb", "initial_torsion_perturb": 10, "rmsd": {"weight": 300, "maximum": 2}}
+}
+}

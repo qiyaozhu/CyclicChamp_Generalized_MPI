@@ -22,7 +22,16 @@ In perturbation modes, the measured source `phi/psi/omega` values are extracted,
 
 - **Amide-to-thioether perturbation (`amide_to_thioether_perturbation`)** is a specialized native perturbation for converting an existing amide-cyclized peptide connection into a thioether linker. Source atoms are mapped only to recover a complete initial thioether torsion state; every candidate is then rebuilt with the ideal internal thioether builder and sampled by full-chain SA. See the top-ranked BoltzGen PDL1 example in [`configs/example_amide_to_thioether_perturbation_pdl1_boltzgen.json`](configs/example_amide_to_thioether_perturbation_pdl1_boltzgen.json).
 
-All four supplied examples use 100 trajectories and 10,000 full-chain SA steps per trajectory. To inspect an SA trajectory directly, set `write_trajectory` to `true`. CyclicChamp then writes the initialization and accepted states to one multi-model PDB file per trajectory.
+- **Thioether-to-amide perturbation (`thioether_to_amide_perturbation`)** performs the reverse redesign: it converts a CyclicChamp-format thioether peptide into an amide-cyclized peptide with one additional residue. The terminal CYS and linker atoms supply only the initial amide torsions; candidates are rebuilt with ideal amide geometry and then sampled by full-chain SA. See the 13-alanine PDL1 example in [`configs/example_thioether_to_amide_perturbation_pdl1.json`](configs/example_thioether_to_amide_perturbation_pdl1.json).
+
+| Mode | Required chain-B source | Output topology and length | Target-bound initialization |
+|---|---|---|---|
+| `de_novo` | none | configured sequence; amide or thioether | mixed fragment docking, then full-chain SA |
+| `native_perturbation` | matching native peptide | same configured length and topology | preserve the source complex pose |
+| `amide_to_thioether_perturbation` | `N+1`-residue amide peptide | `N`-residue thioether peptide | preserve the source complex pose |
+| `thioether_to_amide_perturbation` | `N`-residue CyclicChamp thioether peptide | `N+1`-residue amide peptide | preserve the source complex pose |
+
+All five supplied examples use 100 trajectories and 10,000 full-chain SA steps per trajectory. To inspect an SA trajectory directly, set `write_trajectory` to `true`. CyclicChamp then writes the initialization and accepted states to one multi-model PDB file per trajectory.
 
 ## Build and run
 
@@ -38,6 +47,7 @@ Run any of the other examples by changing the config path:
 mpirun -n 16 ./build/cyclicchamp_sampler --config configs/example_de_novo_pdl1.json
 mpirun -n 16 ./build/cyclicchamp_sampler --config configs/example_native_perturbation_pdl1.json
 mpirun -n 16 ./build/cyclicchamp_sampler --config configs/example_amide_to_thioether_perturbation_pdl1_boltzgen.json
+mpirun -n 16 ./build/cyclicchamp_sampler --config configs/example_thioether_to_amide_perturbation_pdl1.json
 ```
 
 JSON paths are resolved relative to the JSON file. CLI paths are resolved relative to the directory from which the command is invoked. The CLI overrides `--num-trajectories`, `--steps`, `--seed`, `--outdir`, and `--assets` work identically in every mode.
@@ -77,7 +87,7 @@ These are normally chosen first.
 
 | Parameter | Default | What it controls |
 |---|---:|---|
-| `mode` | required | Selects `de_novo`, `native_perturbation`, or `amide_to_thioether_perturbation`. |
+| `mode` | required | Selects `de_novo`, `native_perturbation`, `amide_to_thioether_perturbation`, or `thioether_to_amide_perturbation`. |
 | `sequence` | 7 GLY | Output peptide sequence as three-letter residue names. In practice, always specify it explicitly. |
 | `cyclization.type` | `amide` | Backbone topology: `amide` or `thioether`; `none` is also accepted for noncyclic diagnostics. |
 | `cyclization.thioether_res` | none | 1-based thioether CYS position; required for thioether runs. |
@@ -138,7 +148,7 @@ The criteria are evaluated on raw, unweighted metrics. Multiplying factors by pe
 
 ### Target-binding parameters
 
-Adding `target_binding` enables target-grid repulsion, target reward, and final contact criteria. For target-bound de novo, `target_binding.target_pdb` supplies the protein and `target_binding.target_residues` selects the binding-site residues. For either perturbation mode, `perturbation.native_pdb` is the only structure input: chain A is the target used to build the grid and chain B is the peptide to perturb. Perturbation skips rigid-body placement and preserves this reference target-peptide pose, so `target_binding.target_pdb` and rigid-body placement settings are invalid in perturbation configs.
+Adding `target_binding` enables target-grid repulsion, target reward, and final contact criteria. For target-bound de novo, `target_binding.target_pdb` supplies the protein and `target_binding.target_residues` selects the binding-site residues. For any perturbation mode, `perturbation.native_pdb` is the only structure input: chain A is the target used to build the grid and chain B is the peptide to perturb. Perturbation skips rigid-body placement and preserves this reference target-peptide pose, so `target_binding.target_pdb` and rigid-body placement settings are invalid in perturbation configs.
 
 The reward and placement controls are commonly tuned for a new target:
 
@@ -180,7 +190,7 @@ Target-grid settings normally need little tuning:
 
 ### Perturbation parameters
 
-Both perturbation modes can run with or without target binding. They use the same backbone objective terms and criteria as de novo, plus optional RMSD scoring.
+All perturbation modes can run with or without target binding. They use the same applicable backbone objective terms and criteria as de novo, plus optional RMSD scoring.
 
 | Parameter | Default | What it controls |
 |---|---:|---|
@@ -190,7 +200,11 @@ Both perturbation modes can run with or without target binding. They use the sam
 | `perturbation.rmsd.weight` | 300 | Strength of the RMSD term when the object is present. |
 | `perturbation.rmsd.maximum` | 2 Angstrom | Maximum passing RMSD when RMSD is enabled. Equality passes; only a larger RMSD fails. |
 
-For direct native perturbation, Kabsch RMSD uses `N/CA/C/O` from every peptide residue. For amide-to-thioether perturbation of an `N`-residue output, the source must contain `N+1` peptide residues. Source residues `1..N-1` map normally; source residue `N` atoms `N/CA/C` map to terminal CYS `N/CA/CB`, and source residue `N+1` atoms `N/CA/C/O` map to `SG/CP2/CO/OP1`. Mapping is used only for torsion extraction. RMSD uses source residues `1..N-1` backbone `N/CA/C/O` atoms and excludes the remapped CYS/linker atoms.
+For direct native perturbation, Kabsch RMSD uses `N/CA/C/O` from every peptide residue. For amide-to-thioether perturbation of an `N`-residue output, the source must contain `N+1` peptide residues. Source residues `1..N-1` map normally; source residue `N` atoms `N/CA/C` map to terminal CYS `N/CA/CB`, and source residue `N+1` atoms `N/CA/C/O` map to `SG/CP2/CO/OP1`. RMSD uses source residues `1..N-1` backbone atoms.
+
+For thioether-to-amide perturbation of an `N`-residue source, the explicit amide output sequence must contain `N+1` residues. Source residues `1..N-1` map normally; terminal CYS `N/CA/CB` map to output residue `N` `N/CA/C`, while terminal `SG` and the first-residue linker atoms `CP2/CO/OP1` map to output residue `N+1` `N/CA/C/O`. Conversion mappings recover initial torsions and, when target-bound, the native rigid pose; mapped Cartesian coordinates are never copied into a candidate, and all candidates use the applicable ideal-coordinate builder. Reverse-conversion RMSD uses exactly the shared source residues `1..N-1` backbone atoms and excludes both newly interpreted amide residues.
+
+For `thioether_to_amide_perturbation`, use a substantially stronger omega objective than in ordinary perturbation; `weights.omega > 2` is recommended as a starting point. The thioether-derived torsion mapped onto the new amide bond does not generally begin near a valid cis or trans amide geometry. Because perturbation omegas move without cis/trans clamping, the stronger omega term helps SA rectify this new bond while still allowing gradual Metropolis moves.
 
 ### Less-frequently tuned model and output settings
 
@@ -209,7 +223,7 @@ For direct native perturbation, Kabsch RMSD uses `N/CA/C/O` from every peptide r
 
 ## Outputs
 
-Each run writes a canonical `run_manifest.json` and one `results.csv` row per trajectory. Important diagnostic columns include `sa_accepted_steps`, `failed_criteria`, the available raw score terms, RMSD, target contact fractions, and `mode`. Inapplicable floating values are `nan`; inapplicable integer placement-stage fields are empty. Accepted de novo structures use `SA...` filenames, while both perturbation workflows use `PERT...` filenames.
+Each run writes a canonical `run_manifest.json` and one `results.csv` row per trajectory. Important diagnostic columns include `sa_accepted_steps`, `failed_criteria`, the available raw score terms, RMSD, target contact fractions, and `mode`. Inapplicable floating values are `nan`; inapplicable integer placement-stage fields are empty. Accepted de novo structures use `SA...` filenames, while all perturbation workflows use `PERT...` filenames.
 
 The standalone target-grid tool uses the same config and path logic:
 

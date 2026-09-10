@@ -359,16 +359,17 @@ std::vector<Vec3> apply_target_pose(const std::vector<Vec3>& local_coordinates,
 // Recover the native rigid pose by aligning the builder's middle N-CA-C frame to chain B in the centered target frame.
 RigidPose native_target_pose(const std::vector<Vec3>& local_coordinates,
                              const NativeReference& native_reference,
-                             const TargetSamplingContext& target)
+                             const TargetSamplingContext& target,
+                             const Runtime& core)
 {
     require(native_reference.enabled, "Native target pose requires a native reference");
     require(target.grid.metadata != nullptr, "Native target pose requires target-grid metadata");
     const int residue = target.root_residue;
-    require(residue >= 0 && static_cast<std::size_t>(4 * residue + 2) < native_reference.atom_indices.size(),
+    require(residue >= 0 && residue < core.n_res,
             "Native target pose root residue is out of range");
-    const int n_index = native_reference.atom_indices[static_cast<std::size_t>(4 * residue)];
-    const int ca_index = native_reference.atom_indices[static_cast<std::size_t>(4 * residue + 1)];
-    const int c_index = native_reference.atom_indices[static_cast<std::size_t>(4 * residue + 2)];
+    const int n_index = core.N[static_cast<std::size_t>(residue)];
+    const int ca_index = core.CA[static_cast<std::size_t>(residue)];
+    const int c_index = core.C[static_cast<std::size_t>(residue)];
     require(ca_index == target.root_ca_atom,
             "Native reference and target model disagree on the middle-residue CA atom");
     require(n_index >= 0 && ca_index >= 0 && c_index >= 0,
